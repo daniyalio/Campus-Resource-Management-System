@@ -1,0 +1,930 @@
+const path = require("path");
+const crypto = require("crypto");
+const express = require("express");
+const mongoose = require("mongoose");
+const bcrypt = require("bcryptjs");
+require("dotenv").config();
+
+const app = express();
+const PORT = process.env.PORT || 8000;
+const MONGODB_URI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/crms7";
+const TOKEN_TTL_DAYS = 7;
+
+app.use(express.json());
+app.use(express.static(path.join(__dirname, "public")));
+
+const { Schema } = mongoose;
+
+const userSchema = new Schema(
+  {
+    fullName: { type: String, required: true, trim: true },
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    passwordHash: { type: String, required: true },
+    role: { type: String, enum: ["admin", "user"], default: "user" },
+    department: { type: String, default: "General" }
+  },
+  { timestamps: true }
+);
+
+const sessionSchema = new Schema({
+  token: { type: String, required: true, unique: true, index: true },
+  userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  expiresAt: { type: Date, required: true }
+});
+
+const facilityCategorySchema = new Schema({
+  name: { type: String, required: true, unique: true },
+  icon: { type: String, default: "fa-building" }
+});
+
+const facilitySchema = new Schema(
+  {
+    name: { type: String, required: true, unique: true },
+    categoryId: { type: Schema.Types.ObjectId, ref: "FacilityCategory", required: true },
+    capacity: { type: Number, required: true, min: 1 },
+    location: { type: String, required: true },
+    description: { type: String, default: "" },
+    isActive: { type: Boolean, default: true }
+  },
+  { timestamps: true }
+);
+
+const facilityBookingSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    facilityId: { type: Schema.Types.ObjectId, ref: "Facility", required: true },
+    startDate: { type: Date, required: true },
+    endDate: { type: Date, required: true },
+    purpose: { type: String, required: true },
+    status: { type: String, enum: ["pending", "approved", "rejected"], default: "pending" },
+    adminNote: { type: String, default: "" },
+    reviewedAt: Date,
+    reviewedById: { type: Schema.Types.ObjectId, ref: "User" }
+  },
+  { timestamps: true }
+);
+
+const equipmentSchema = new Schema(
+  {
+    name: { type: String, required: true, unique: true },
+    category: { type: String, required: true },
+    totalQuantity: { type: Number, required: true, min: 1 },
+    description: { type: String, default: "" },
+    isActive: { type: Boolean, default: true }
+  },
+  { timestamps: true }
+);
+
+const equipmentBookingSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    equipmentId: { type: Schema.Types.ObjectId, ref: "Equipment", required: true },
+    quantity: { type: Number, required: true, min: 1 },
+    startDate: { type: Date, required: true },
+    endDate: { type: Date, required: true },
+    purpose: { type: String, required: true },
+    status: { type: String, enum: ["pending", "approved", "rejected"], default: "pending" },
+    adminNote: { type: String, default: "" },
+    reviewedAt: Date,
+    reviewedById: { type: Schema.Types.ObjectId, ref: "User" }
+  },
+  { timestamps: true }
+);
+
+const personSchema = new Schema(
+  {
+    name: { type: String, required: true },
+    title: { type: String, required: true },
+    department: { type: String, required: true },
+    email: { type: String, required: true },
+    phone: { type: String, required: true },
+    office: { type: String, required: true }
+  },
+  { timestamps: true }
+);
+
+const bookSchema = new Schema(
+  {
+    title: { type: String, required: true },
+    author: { type: String, required: true },
+    isbn: { type: String, required: true, unique: true },
+    totalQuantity: { type: Number, required: true, min: 1 },
+    description: { type: String, default: "" }
+  },
+  { timestamps: true }
+);
+
+const bookBorrowingSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    bookId: { type: Schema.Types.ObjectId, ref: "Book", required: true },
+    quantity: { type: Number, required: true, min: 1 },
+    startDate: { type: Date, required: true },
+    endDate: { type: Date, required: true },
+    status: { type: String, enum: ["approved"], default: "approved" }
+  },
+  { timestamps: true }
+);
+
+const studentServiceItemSchema = new Schema(
+  {
+    name: { type: String, required: true, unique: true },
+    serviceType: { type: String, required: true },
+    capacity: { type: Number, required: true, min: 1 },
+    description: { type: String, default: "" },
+    isActive: { type: Boolean, default: true }
+  },
+  { timestamps: true }
+);
+
+const studentServiceBookingSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    serviceItemId: { type: Schema.Types.ObjectId, ref: "StudentServiceItem", required: true },
+    startDate: { type: Date, required: true },
+    endDate: { type: Date, required: true },
+    details: { type: String, required: true },
+    status: { type: String, enum: ["pending", "approved", "rejected"], default: "pending" }
+  },
+  { timestamps: true }
+);
+
+const announcementSchema = new Schema(
+  {
+    title: { type: String, required: true },
+    message: { type: String, required: true },
+    authorName: { type: String, required: true }
+  },
+  { timestamps: true }
+);
+
+const User = mongoose.model("User", userSchema);
+const SessionToken = mongoose.model("SessionToken", sessionSchema);
+const FacilityCategory = mongoose.model("FacilityCategory", facilityCategorySchema);
+const Facility = mongoose.model("Facility", facilitySchema);
+const FacilityBooking = mongoose.model("FacilityBooking", facilityBookingSchema);
+const Equipment = mongoose.model("Equipment", equipmentSchema);
+const EquipmentBooking = mongoose.model("EquipmentBooking", equipmentBookingSchema);
+const Person = mongoose.model("Person", personSchema);
+const Book = mongoose.model("Book", bookSchema);
+const BookBorrowing = mongoose.model("BookBorrowing", bookBorrowingSchema);
+const StudentServiceItem = mongoose.model("StudentServiceItem", studentServiceItemSchema);
+const StudentServiceBooking = mongoose.model("StudentServiceBooking", studentServiceBookingSchema);
+const Announcement = mongoose.model("Announcement", announcementSchema);
+
+function asyncHandler(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+
+function createToken() {
+  return crypto.randomBytes(32).toString("hex");
+}
+
+function parseDate(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  date.setHours(0, 0, 0, 0);
+  return date;
+}
+
+function ensureValidDateRange(startDate, endDate) {
+  const start = parseDate(startDate);
+  const end = parseDate(endDate);
+  if (!start || !end || end < start) {
+    const error = new Error("End date must be on or after start date.");
+    error.status = 400;
+    throw error;
+  }
+  return { start, end };
+}
+
+function overlaps(startDate, endDate) {
+  return { startDate: { $lte: endDate }, endDate: { $gte: startDate } };
+}
+
+function serializeUser(user) {
+  return {
+    id: String(user._id),
+    full_name: user.fullName,
+    email: user.email,
+    role: user.role,
+    department: user.department
+  };
+}
+
+function serializeRecentItem(type, resource, user, startDate, endDate, status) {
+  return {
+    type,
+    resource,
+    user,
+    period: `${startDate.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })} - ${endDate.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}`,
+    status
+  };
+}
+
+async function requireAuth(req, res, next) {
+  try {
+    const header = req.headers.authorization || "";
+    if (!header.startsWith("Bearer ")) {
+      return res.status(401).json({ detail: "Missing token." });
+    }
+    const tokenValue = header.slice(7).trim();
+    const session = await SessionToken.findOne({ token: tokenValue }).populate("userId");
+    if (!session || session.expiresAt < new Date()) {
+      return res.status(401).json({ detail: "Session expired." });
+    }
+    req.user = session.userId;
+    req.token = tokenValue;
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
+function requireAdmin(req, res, next) {
+  if (req.user.role !== "admin") {
+    return res.status(403).json({ detail: "Admin access required." });
+  }
+  next();
+}
+
+async function createSession(userId) {
+  const token = createToken();
+  await SessionToken.create({
+    token,
+    userId,
+    expiresAt: new Date(Date.now() + TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000)
+  });
+  return token;
+}
+
+async function equipmentAvailableQuantity(equipmentId, startDate, endDate, excludeId = null) {
+  const equipment = await Equipment.findById(equipmentId);
+  if (!equipment) {
+    const error = new Error("Equipment not found.");
+    error.status = 404;
+    throw error;
+  }
+
+  const match = {
+    equipmentId,
+    status: "approved",
+    ...overlaps(startDate, endDate)
+  };
+  if (excludeId) {
+    match._id = { $ne: excludeId };
+  }
+
+  const result = await EquipmentBooking.aggregate([
+    { $match: match },
+    { $group: { _id: null, total: { $sum: "$quantity" } } }
+  ]);
+  const booked = result[0]?.total || 0;
+  return Math.max(equipment.totalQuantity - booked, 0);
+}
+
+async function bookAvailableQuantity(bookId, startDate, endDate) {
+  const book = await Book.findById(bookId);
+  if (!book) {
+    const error = new Error("Book not found.");
+    error.status = 404;
+    throw error;
+  }
+
+  const result = await BookBorrowing.aggregate([
+    { $match: { bookId, status: "approved", ...overlaps(startDate, endDate) } },
+    { $group: { _id: null, total: { $sum: "$quantity" } } }
+  ]);
+  const borrowed = result[0]?.total || 0;
+  return Math.max(book.totalQuantity - borrowed, 0);
+}
+
+async function serviceAvailableQuantity(serviceItemId, startDate, endDate, excludeId = null) {
+  const item = await StudentServiceItem.findById(serviceItemId);
+  if (!item) {
+    const error = new Error("Service item not found.");
+    error.status = 404;
+    throw error;
+  }
+
+  const match = { serviceItemId, status: "approved", ...overlaps(startDate, endDate) };
+  if (excludeId) {
+    match._id = { $ne: excludeId };
+  }
+
+  const used = await StudentServiceBooking.countDocuments(match);
+  return Math.max(item.capacity - used, 0);
+}
+
+async function serializeFacility(facility) {
+  const category = await FacilityCategory.findById(facility.categoryId);
+  const activeBooking = await FacilityBooking.findOne({
+    facilityId: facility._id,
+    status: "approved"
+  });
+  return {
+    id: String(facility._id),
+    name: facility.name,
+    category: category?.name || "General",
+    capacity: facility.capacity,
+    location: facility.location,
+    description: facility.description,
+    status: activeBooking ? "Reserved" : "Available"
+  };
+}
+
+async function serializeEquipment(item) {
+  return {
+    id: String(item._id),
+    name: item.name,
+    category: item.category,
+    total_quantity: item.totalQuantity,
+    available_quantity: await equipmentAvailableQuantity(item._id, new Date(), new Date()),
+    description: item.description
+  };
+}
+
+async function serializeBook(book) {
+  return {
+    id: String(book._id),
+    title: book.title,
+    author: book.author,
+    isbn: book.isbn,
+    total_quantity: book.totalQuantity,
+    available_quantity: await bookAvailableQuantity(book._id, new Date(), new Date()),
+    description: book.description
+  };
+}
+
+async function seedDatabase() {
+  const existingUsers = await User.countDocuments();
+  if (existingUsers) {
+    await User.updateOne({ email: "admin@campus.local" }, { $set: { email: "admin@campus.edu" } });
+    await User.updateOne({ email: "student@campus.local" }, { $set: { email: "student@campus.edu" } });
+    if ((await Announcement.countDocuments()) === 0) {
+      await Announcement.create([
+        {
+          title: "Campus Maintenance Notice",
+          message: "Library will be closed for maintenance on Sunday. Please plan your borrowings in advance.",
+          authorName: "Campus Admin"
+        },
+        {
+          title: "New Equipment Available",
+          message: "Additional projectors and microphones have been added to the shared inventory pool.",
+          authorName: "Campus Admin"
+        }
+      ]);
+    }
+    return;
+  }
+
+  const adminPasswordHash = await bcrypt.hash("admin123", 10);
+  const userPasswordHash = await bcrypt.hash("user123", 10);
+
+  await User.create([
+    { fullName: "Campus Admin", email: "admin@campus.edu", passwordHash: adminPasswordHash, role: "admin", department: "Administration" },
+    { fullName: "Student User", email: "student@campus.edu", passwordHash: userPasswordHash, role: "user", department: "Computer Science" }
+  ]);
+
+  const categories = await FacilityCategory.create([
+    { name: "Classroom", icon: "fa-chalkboard" },
+    { name: "Labs", icon: "fa-flask" },
+    { name: "Auditorium", icon: "fa-building-columns" },
+    { name: "Sports", icon: "fa-basketball" },
+    { name: "Meeting", icon: "fa-users" }
+  ]);
+
+  const categoryMap = Object.fromEntries(categories.map((item) => [item.name, item._id]));
+
+  await Facility.create([
+    { name: "Class 1", categoryId: categoryMap.Classroom, capacity: 40, location: "Academic Block A", description: "Smart classroom with projector." },
+    { name: "Class 2", categoryId: categoryMap.Classroom, capacity: 35, location: "Academic Block A", description: "Lecture room for seminars." },
+    { name: "Lab 1", categoryId: categoryMap.Labs, capacity: 25, location: "Science Wing", description: "Computer lab with 30 systems." },
+    { name: "Lab 2", categoryId: categoryMap.Labs, capacity: 20, location: "Science Wing", description: "Physics and electronics lab." },
+    { name: "Kalam Hall", categoryId: categoryMap.Auditorium, capacity: 200, location: "Main Auditorium", description: "Large events and ceremonies." },
+    { name: "Loyola Hall", categoryId: categoryMap.Auditorium, capacity: 150, location: "Cultural Centre", description: "Mid-sized presentations and guest talks." },
+    { name: "Basketball Court", categoryId: categoryMap.Sports, capacity: 30, location: "Sports Block", description: "Indoor basketball practice." },
+    { name: "Sports Complex", categoryId: categoryMap.Sports, capacity: 120, location: "Sports Block", description: "Multi-use sports space." },
+    { name: "Xavier Main Ground", categoryId: categoryMap.Sports, capacity: 400, location: "Outdoor Grounds", description: "Outdoor sports and gatherings." },
+    { name: "Principals Office", categoryId: categoryMap.Meeting, capacity: 12, location: "Admin Block", description: "Formal office meetings." },
+    { name: "Father Dr. Sherry Office", categoryId: categoryMap.Meeting, capacity: 8, location: "Admin Block", description: "Department coordination meetings." },
+    { name: "Father Martin Poras Office", categoryId: categoryMap.Meeting, capacity: 8, location: "Admin Block", description: "Private consultation meetings." }
+  ]);
+
+  await Equipment.create([
+    { name: "Projector", category: "Presentation", totalQuantity: 5, description: "HD projectors for classrooms and halls." },
+    { name: "Microphone", category: "Audio", totalQuantity: 10, description: "Wireless microphones." },
+    { name: "Laptop", category: "Computing", totalQuantity: 8, description: "Loaner laptops for events." }
+  ]);
+
+  await Person.create([
+    { name: "Dr. Anita Joseph", title: "Professor", department: "Physics", email: "anita.joseph@campus.edu", phone: "+91-9876543201", office: "Science Wing 204" },
+    { name: "Mr. Daniel Arul", title: "Lab Assistant", department: "Computer Science", email: "daniel.arul@campus.edu", phone: "+91-9876543202", office: "Lab 1" },
+    { name: "Ms. Gracy Thomas", title: "Librarian", department: "Library", email: "gracy.thomas@campus.edu", phone: "+91-9876543203", office: "Central Library" }
+  ]);
+
+  await Book.create([
+    { title: "Database Systems", author: "Raghu Ramakrishnan", isbn: "9780072465631", totalQuantity: 4, description: "Core DBMS reference." },
+    { title: "Operating System Concepts", author: "Silberschatz", isbn: "9781119800369", totalQuantity: 3, description: "Operating systems textbook." },
+    { title: "Clean Code", author: "Robert C. Martin", isbn: "9780132350884", totalQuantity: 2, description: "Software craftsmanship book." }
+  ]);
+
+  await StudentServiceItem.create([
+    { name: "Campus Guest House", serviceType: "Hotel", capacity: 6, description: "Short-stay booking for guests and visiting families." },
+    { name: "North Hostel Room", serviceType: "Hostel", capacity: 20, description: "Student hostel allocation support." },
+    { name: "Airport Shuttle", serviceType: "Transport", capacity: 3, description: "Shared campus shuttle booking." }
+  ]);
+
+  await Announcement.create([
+    {
+      title: "Campus Maintenance Notice",
+      message: "Library will be closed for maintenance on Sunday. Please plan your borrowings in advance.",
+      authorName: "Campus Admin"
+    },
+    {
+      title: "New Equipment Available",
+      message: "Additional projectors and microphones have been added to the shared inventory pool.",
+      authorName: "Campus Admin"
+    }
+  ]);
+}
+
+app.get("/", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "index.html"));
+});
+
+app.post("/api/auth/register", asyncHandler(async (req, res) => {
+  const { full_name, email, password, department } = req.body;
+  if (!full_name || !email || !password || password.length < 6) {
+    return res.status(400).json({ detail: "Full name, valid email, and a 6+ character password are required." });
+  }
+
+  const normalizedEmail = String(email).trim().toLowerCase();
+  const existing = await User.findOne({ email: normalizedEmail });
+  if (existing) {
+    return res.status(400).json({ detail: "Account already exists for this email." });
+  }
+
+  const user = await User.create({
+    fullName: full_name,
+    email: normalizedEmail,
+    passwordHash: await bcrypt.hash(password, 10),
+    role: "user",
+    department: department || "General"
+  });
+
+  const token = await createSession(user._id);
+  res.json({ token, user: serializeUser(user) });
+}));
+
+app.post("/api/auth/login", asyncHandler(async (req, res) => {
+  const { email, password, role } = req.body;
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  const user = await User.findOne({ email: normalizedEmail, role });
+  if (!user) {
+    return res.status(401).json({ detail: "Invalid email, password, or role." });
+  }
+
+  const matches = await bcrypt.compare(password || "", user.passwordHash);
+  if (!matches) {
+    return res.status(401).json({ detail: "Invalid email, password, or role." });
+  }
+
+  const token = await createSession(user._id);
+  res.json({ token, user: serializeUser(user) });
+}));
+
+app.get("/api/me", requireAuth, asyncHandler(async (req, res) => {
+  res.json({ user: serializeUser(req.user) });
+}));
+
+app.get("/api/dashboard", requireAuth, asyncHandler(async (req, res) => {
+  const [totalFacilities, activeBookings, totalUsers, equipmentItems, announcements, facilities] = await Promise.all([
+    Facility.countDocuments({ isActive: true }),
+    FacilityBooking.countDocuments({ status: "approved" }),
+    User.countDocuments(),
+    Equipment.aggregate([{ $group: { _id: null, total: { $sum: "$totalQuantity" } } }]),
+    Announcement.find().sort({ createdAt: -1 }).limit(8),
+    Facility.find().populate("categoryId")
+  ]);
+
+  const facilityRows = await FacilityBooking.find().sort({ createdAt: -1 }).limit(5).populate("facilityId").populate("userId");
+  const equipmentRows = await EquipmentBooking.find().sort({ createdAt: -1 }).limit(5).populate("equipmentId").populate("userId");
+
+  const recentBookings = [
+    ...facilityRows.map((row) => serializeRecentItem("Facility", row.facilityId?.name || "Facility", row.userId?.fullName || "User", row.startDate, row.endDate, row.status)),
+    ...equipmentRows.map((row) => serializeRecentItem("Equipment", row.equipmentId?.name || "Equipment", row.userId?.fullName || "User", row.startDate, row.endDate, row.status))
+  ].slice(0, 6);
+
+  let pendingRequests = 0;
+  if (req.user.role === "admin") {
+    const [pendingFacilities, pendingEquipment, pendingServices] = await Promise.all([
+      FacilityBooking.countDocuments({ status: "pending" }),
+      EquipmentBooking.countDocuments({ status: "pending" }),
+      StudentServiceBooking.countDocuments({ status: "pending" })
+    ]);
+    pendingRequests = pendingFacilities + pendingEquipment + pendingServices;
+  }
+
+  const distributionMap = facilities.reduce((acc, facility) => {
+    const name = facility.categoryId?.name || "Other";
+    acc[name] = (acc[name] || 0) + 1;
+    return acc;
+  }, {});
+
+  res.json({
+    stats: {
+      totalFacilities,
+      activeBookings,
+      totalUsers,
+      equipmentItems: equipmentItems[0]?.total || 0,
+      pendingRequests
+    },
+    recentBookings,
+    announcements: announcements.map((item) => ({
+      id: String(item._id),
+      title: item.title,
+      body: item.message,
+      authorName: item.authorName,
+      createdAt: item.createdAt
+    })),
+    distribution: Object.entries(distributionMap).map(([label, value]) => ({ label, value }))
+  });
+}));
+
+app.get("/api/facilities", requireAuth, asyncHandler(async (req, res) => {
+  const [categories, facilities] = await Promise.all([
+    FacilityCategory.find().sort({ name: 1 }),
+    Facility.find().sort({ name: 1 })
+  ]);
+
+  const items = await Promise.all(facilities.map((facility) => serializeFacility(facility)));
+  res.json({ categories: categories.map((item) => item.name), items });
+}));
+
+app.post("/api/facilities/bookings", requireAuth, asyncHandler(async (req, res) => {
+  const { facility_id, start_date, end_date, purpose } = req.body;
+  const { start, end } = ensureValidDateRange(start_date, end_date);
+  const facility = await Facility.findById(facility_id);
+  if (!facility) {
+    return res.status(404).json({ detail: "Facility not found." });
+  }
+
+  await FacilityBooking.create({
+    userId: req.user._id,
+    facilityId: facility_id,
+    startDate: start,
+    endDate: end,
+    purpose
+  });
+
+  res.json({ message: "Facility booking request submitted for admin approval." });
+}));
+
+app.post("/api/admin/facilities", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const { name, category, capacity, location, description } = req.body;
+  let categoryDoc = await FacilityCategory.findOne({ name: new RegExp(`^${String(category).trim()}$`, "i") });
+  if (!categoryDoc) {
+    categoryDoc = await FacilityCategory.create({ name: category.trim(), icon: "fa-building" });
+  }
+
+  await Facility.create({ name, categoryId: categoryDoc._id, capacity, location, description: description || "" });
+  res.json({ message: "Facility added successfully." });
+}));
+
+app.get("/api/equipment", requireAuth, asyncHandler(async (req, res) => {
+  const items = await Equipment.find().sort({ name: 1 });
+  res.json({ items: await Promise.all(items.map((item) => serializeEquipment(item))) });
+}));
+
+app.post("/api/equipment/bookings", requireAuth, asyncHandler(async (req, res) => {
+  const { equipment_id, quantity, start_date, end_date, purpose } = req.body;
+  const { start, end } = ensureValidDateRange(start_date, end_date);
+  const equipment = await Equipment.findById(equipment_id);
+  if (!equipment) {
+    return res.status(404).json({ detail: "Equipment not found." });
+  }
+
+  if (Number(quantity) > equipment.totalQuantity) {
+    return res.status(400).json({ detail: `Only ${equipment.totalQuantity} ${equipment.name.toLowerCase()} units exist in inventory.` });
+  }
+
+  const available = await equipmentAvailableQuantity(equipment_id, start, end);
+  if (available < Number(quantity)) {
+    return res.status(400).json({ detail: `No ${equipment.name.toLowerCase()} are available for that period.` });
+  }
+
+  await EquipmentBooking.create({
+    userId: req.user._id,
+    equipmentId: equipment_id,
+    quantity,
+    startDate: start,
+    endDate: end,
+    purpose
+  });
+
+  res.json({ message: "Equipment booking request submitted for admin approval." });
+}));
+
+app.post("/api/admin/equipment", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const { name, category, total_quantity, description } = req.body;
+  await Equipment.create({ name, category, totalQuantity: Number(total_quantity), description: description || "" });
+  res.json({ message: "Equipment added successfully." });
+}));
+
+app.get("/api/people", requireAuth, asyncHandler(async (req, res) => {
+  const items = await Person.find().sort({ department: 1, name: 1 });
+  res.json({
+    items: items.map((item) => ({
+      id: String(item._id),
+      name: item.name,
+      title: item.title,
+      department: item.department,
+      email: item.email,
+      phone: item.phone,
+      office: item.office
+    }))
+  });
+}));
+
+app.post("/api/admin/people", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const { name, title, department, email, phone, office } = req.body;
+  await Person.create({ name, title, department, email, phone, office });
+  res.json({ message: "Staff contact added successfully." });
+}));
+
+app.get("/api/library", requireAuth, asyncHandler(async (req, res) => {
+  const items = await Book.find().sort({ title: 1 });
+  res.json({ items: await Promise.all(items.map((item) => serializeBook(item))) });
+}));
+
+app.post("/api/library/borrowings", requireAuth, asyncHandler(async (req, res) => {
+  const { book_id, quantity, start_date, end_date } = req.body;
+  const { start, end } = ensureValidDateRange(start_date, end_date);
+  const book = await Book.findById(book_id);
+  if (!book) {
+    return res.status(404).json({ detail: "Book not found." });
+  }
+
+  const available = await bookAvailableQuantity(book_id, start, end);
+  if (available < Number(quantity)) {
+    return res.status(400).json({ detail: `No copies of ${book.title} are available for that period.` });
+  }
+
+  await BookBorrowing.create({
+    userId: req.user._id,
+    bookId: book_id,
+    quantity,
+    startDate: start,
+    endDate: end,
+    status: "approved"
+  });
+
+  res.json({ message: "Book reserved successfully." });
+}));
+
+app.post("/api/admin/books", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const { title, author, isbn, total_quantity, description } = req.body;
+  await Book.create({ title, author, isbn, totalQuantity: Number(total_quantity), description: description || "" });
+  res.json({ message: "Book added successfully." });
+}));
+
+app.get("/api/student-services", requireAuth, asyncHandler(async (req, res) => {
+  const items = await StudentServiceItem.find().sort({ serviceType: 1, name: 1 });
+  res.json({
+    items: await Promise.all(items.map(async (item) => ({
+      id: String(item._id),
+      name: item.name,
+      service_type: item.serviceType,
+      capacity: item.capacity,
+      description: item.description,
+      available_quantity: await serviceAvailableQuantity(item._id, new Date(), new Date())
+    })))
+  });
+}));
+
+app.post("/api/student-services/bookings", requireAuth, asyncHandler(async (req, res) => {
+  const { service_item_id, start_date, end_date, details } = req.body;
+  const { start, end } = ensureValidDateRange(start_date, end_date);
+  const item = await StudentServiceItem.findById(service_item_id);
+  if (!item) {
+    return res.status(404).json({ detail: "Service item not found." });
+  }
+
+  const available = await serviceAvailableQuantity(service_item_id, start, end);
+  if (available < 1) {
+    return res.status(400).json({ detail: `No ${item.name.toLowerCase()} slots are available for that period.` });
+  }
+
+  await StudentServiceBooking.create({
+    userId: req.user._id,
+    serviceItemId: service_item_id,
+    startDate: start,
+    endDate: end,
+    details
+  });
+
+  res.json({ message: "Student service booking request submitted for admin approval." });
+}));
+
+app.post("/api/admin/student-services", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const { name, service_type, capacity, description } = req.body;
+  await StudentServiceItem.create({ name, serviceType: service_type, capacity: Number(capacity), description: description || "" });
+  res.json({ message: "Student service item added successfully." });
+}));
+
+app.post("/api/admin/announcements", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const { title, message } = req.body;
+  await Announcement.create({
+    title,
+    message,
+    authorName: req.user.fullName
+  });
+  res.json({ message: "Announcement published successfully." });
+}));
+
+app.delete("/api/admin/announcements/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  await Announcement.findByIdAndDelete(req.params.id);
+  res.json({ message: "Announcement deleted successfully." });
+}));
+
+app.delete("/api/admin/facilities/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  await Promise.all([
+    Facility.findByIdAndDelete(req.params.id),
+    FacilityBooking.deleteMany({ facilityId: req.params.id })
+  ]);
+  res.json({ message: "Facility removed successfully." });
+}));
+
+app.delete("/api/admin/equipment/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  await Promise.all([
+    Equipment.findByIdAndDelete(req.params.id),
+    EquipmentBooking.deleteMany({ equipmentId: req.params.id })
+  ]);
+  res.json({ message: "Equipment removed successfully." });
+}));
+
+app.delete("/api/admin/people/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  await Person.findByIdAndDelete(req.params.id);
+  res.json({ message: "Directory entry removed successfully." });
+}));
+
+app.delete("/api/admin/books/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  await Promise.all([
+    Book.findByIdAndDelete(req.params.id),
+    BookBorrowing.deleteMany({ bookId: req.params.id })
+  ]);
+  res.json({ message: "Book removed successfully." });
+}));
+
+app.delete("/api/admin/student-services/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  await Promise.all([
+    StudentServiceItem.findByIdAndDelete(req.params.id),
+    StudentServiceBooking.deleteMany({ serviceItemId: req.params.id })
+  ]);
+  res.json({ message: "Student service removed successfully." });
+}));
+
+app.get("/api/admin/requests", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const [facilityRequests, equipmentRequests, serviceRequests] = await Promise.all([
+    FacilityBooking.find().sort({ createdAt: -1 }).populate("facilityId").populate("userId"),
+    EquipmentBooking.find().sort({ createdAt: -1 }).populate("equipmentId").populate("userId"),
+    StudentServiceBooking.find().sort({ createdAt: -1 }).populate("serviceItemId").populate("userId")
+  ]);
+
+  res.json({
+    facilityRequests: facilityRequests.map((row) => ({
+      id: String(row._id),
+      resource_name: row.facilityId?.name || "Facility",
+      user_name: row.userId?.fullName || "User",
+      start_date: row.startDate.toISOString().slice(0, 10),
+      end_date: row.endDate.toISOString().slice(0, 10),
+      purpose: row.purpose,
+      status: row.status,
+      admin_note: row.adminNote
+    })),
+    equipmentRequests: equipmentRequests.map((row) => ({
+      id: String(row._id),
+      resource_name: row.equipmentId?.name || "Equipment",
+      user_name: row.userId?.fullName || "User",
+      start_date: row.startDate.toISOString().slice(0, 10),
+      end_date: row.endDate.toISOString().slice(0, 10),
+      quantity: row.quantity,
+      purpose: row.purpose,
+      status: row.status,
+      admin_note: row.adminNote
+    })),
+    serviceRequests: serviceRequests.map((row) => ({
+      id: String(row._id),
+      resource_name: row.serviceItemId?.name || "Service",
+      user_name: row.userId?.fullName || "User",
+      start_date: row.startDate.toISOString().slice(0, 10),
+      end_date: row.endDate.toISOString().slice(0, 10),
+      details: row.details,
+      status: row.status
+    }))
+  });
+}));
+
+app.post("/api/admin/facility-bookings/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const { status, admin_note } = req.body;
+  const booking = await FacilityBooking.findById(req.params.id);
+  if (!booking) {
+    return res.status(404).json({ detail: "Booking not found." });
+  }
+
+  if (!["approved", "rejected"].includes(status)) {
+    return res.status(400).json({ detail: "Invalid status." });
+  }
+
+  if (status === "approved") {
+    const conflict = await FacilityBooking.findOne({
+      _id: { $ne: booking._id },
+      facilityId: booking.facilityId,
+      status: "approved",
+      ...overlaps(booking.startDate, booking.endDate)
+    });
+    if (conflict) {
+      return res.status(400).json({ detail: "That facility is already approved for this date range." });
+    }
+  }
+
+  booking.status = status;
+  booking.adminNote = admin_note || "";
+  booking.reviewedAt = new Date();
+  booking.reviewedById = req.user._id;
+  await booking.save();
+  res.json({ message: `Facility booking ${status}.` });
+}));
+
+app.post("/api/admin/equipment-bookings/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const { status, admin_note } = req.body;
+  const booking = await EquipmentBooking.findById(req.params.id);
+  if (!booking) {
+    return res.status(404).json({ detail: "Booking not found." });
+  }
+
+  if (!["approved", "rejected"].includes(status)) {
+    return res.status(400).json({ detail: "Invalid status." });
+  }
+
+  if (status === "approved") {
+    const available = await equipmentAvailableQuantity(booking.equipmentId, booking.startDate, booking.endDate, booking._id);
+    if (available < booking.quantity) {
+      return res.status(400).json({ detail: "Not enough equipment is available for approval." });
+    }
+  }
+
+  booking.status = status;
+  booking.adminNote = admin_note || "";
+  booking.reviewedAt = new Date();
+  booking.reviewedById = req.user._id;
+  await booking.save();
+  res.json({ message: `Equipment booking ${status}.` });
+}));
+
+app.post("/api/admin/service-bookings/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const { status } = req.body;
+  const booking = await StudentServiceBooking.findById(req.params.id);
+  if (!booking) {
+    return res.status(404).json({ detail: "Booking not found." });
+  }
+
+  if (!["approved", "rejected"].includes(status)) {
+    return res.status(400).json({ detail: "Invalid status." });
+  }
+
+  if (status === "approved") {
+    const available = await serviceAvailableQuantity(booking.serviceItemId, booking.startDate, booking.endDate, booking._id);
+    if (available < 1) {
+      return res.status(400).json({ detail: "No slots are available for approval." });
+    }
+  }
+
+  booking.status = status;
+  await booking.save();
+  res.json({ message: `Student service booking ${status}.` });
+}));
+
+app.use((err, req, res, next) => {
+  if (res.headersSent) {
+    return next(err);
+  }
+  console.error(err);
+  res.status(err.status || 500).json({ detail: err.message || "Internal server error." });
+});
+
+async function start() {
+  await mongoose.connect(MONGODB_URI);
+  await seedDatabase();
+  app.listen(PORT, () => {
+    console.log(`CRMS running on http://127.0.0.1:${PORT}`);
+  });
+}
+
+start().catch((error) => {
+  console.error("Failed to start server:", error);
+  process.exit(1);
+});
