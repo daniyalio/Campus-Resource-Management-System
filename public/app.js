@@ -10,7 +10,13 @@ const state = {
   books: [],
   services: [],
   announcements: [],
-  recentBookings: []
+  recentBookings: [],
+  activity: {
+    facilityBookings: [],
+    equipmentBookings: [],
+    bookBorrowings: [],
+    serviceBookings: []
+  }
 };
 
 const authShell = document.getElementById("authShell");
@@ -178,7 +184,7 @@ async function bootApp() {
     authShell.classList.add("hidden");
     appShell.classList.remove("hidden");
     hydrateUser();
-    await Promise.all([loadDashboard(), loadFacilities(), loadEquipment(), loadPeople(), loadLibrary(), loadStudentServices()]);
+    await Promise.all([loadDashboard(), loadMyActivity(), loadFacilities(), loadEquipment(), loadPeople(), loadLibrary(), loadStudentServices()]);
     if (state.user.role === "admin") {
       await loadAdminRequests();
     }
@@ -219,6 +225,7 @@ function showSettingsTab(tab) {
 }
 
 function renderCurrentModule() {
+  if (state.currentModule === "myRequests") renderMyRequests();
   if (state.currentModule === "facilities") renderFacilities();
   if (state.currentModule === "equipment") renderEquipment();
   if (state.currentModule === "people") renderPeople();
@@ -240,6 +247,14 @@ async function loadDashboard() {
   renderUtilizationChart(data.stats);
   renderRecentBookings();
   renderAnnouncements();
+}
+
+async function loadMyActivity() {
+  const data = await api("/api/my-activity");
+  state.activity = data;
+  if (state.currentModule === "myRequests") {
+    renderMyRequests();
+  }
 }
 
 function renderUtilizationChart(stats) {
@@ -289,6 +304,45 @@ function renderAnnouncements() {
   `).join("") : `<p class="empty-state">No announcements available.</p>`;
 }
 
+function renderMyRequests() {
+  renderHistoryList("myFacilityRequests", state.activity.facilityBookings, (item) => `
+    <strong>${item.resource_name}</strong>
+    <span class="history-meta">${item.start_date} to ${item.end_date}</span>
+    <span class="history-meta">${item.purpose || "-"}</span>
+    <span class="status-chip ${item.status}">${item.status}</span>
+  `);
+
+  renderHistoryList("myEquipmentRequests", state.activity.equipmentBookings, (item) => `
+    <strong>${item.resource_name}</strong>
+    <span class="history-meta">${item.start_date} to ${item.end_date}</span>
+    <span class="history-meta">Qty: ${item.quantity} · ${item.purpose || "-"}</span>
+    <span class="status-chip ${item.status}">${item.status}</span>
+  `);
+
+  renderHistoryList("myLibraryRequests", state.activity.bookBorrowings, (item) => `
+    <strong>${item.resource_name}</strong>
+    <span class="history-meta">${item.start_date} to ${item.end_date}</span>
+    <span class="history-meta">Copies: ${item.quantity}</span>
+    <span class="status-chip ${item.status}">${item.status}</span>
+  `);
+
+  renderHistoryList("myServiceRequests", state.activity.serviceBookings, (item) => `
+    <strong>${item.resource_name}</strong>
+    <span class="history-meta">${item.start_date} to ${item.end_date}</span>
+    <span class="history-meta">${item.details || "-"}</span>
+    <span class="status-chip ${item.status}">${item.status}</span>
+  `);
+}
+
+function renderHistoryList(targetId, items, template) {
+  const target = document.getElementById(targetId);
+  if (!target) return;
+  const filtered = applySearch(items || [], (item) => `${item.resource_name} ${item.start_date} ${item.end_date} ${item.status} ${item.purpose || item.details || ""}`);
+  target.innerHTML = filtered.length
+    ? filtered.map((item) => `<article class="history-item">${template(item)}</article>`).join("")
+    : `<p class="empty-state">No records available.</p>`;
+}
+
 async function loadFacilities() {
   const data = await api("/api/facilities");
   state.facilities = data.items;
@@ -328,9 +382,11 @@ function renderFacilities() {
         <div class="info-item"><i class="fa-regular fa-user-group"></i><span>Up to ${item.capacity} people</span></div>
         <div class="info-item"><i class="fa-solid fa-location-dot"></i><span>${item.location}</span></div>
       </div>
-      <button class="btn-outline" type="button" onclick="openFacilityBooking('${escapeText(item.id)}', '${escapeText(item.name)}')">
-        <i class="fa-regular fa-calendar"></i> Book Space
-      </button>
+      <div class="card-actions">
+        <button class="mini-action" type="button" onclick="openFacilityCalendar('${escapeText(item.id)}', '${escapeText(item.name)}')">View Calendar</button>
+        <button class="mini-action" type="button" onclick="openFacilityBooking('${escapeText(item.id)}', '${escapeText(item.name)}')">Book Space</button>
+      </div>
+      ${state.user?.role === "admin" ? `<button class="btn-outline" type="button" onclick="openEditFacility('${escapeText(item.id)}')">Edit Facility</button>` : ""}
     </article>
   `).join("") : `<p class="empty-state">No facilities matched your search.</p>`;
 }
@@ -357,6 +413,7 @@ function renderEquipment() {
         <div class="stock-box"><strong>${item.total_quantity}</strong><span>Total</span></div>
       </div>
       <button class="btn-primary" type="button" onclick="openEquipmentBooking('${escapeText(item.id)}', '${escapeText(item.name)}')">Borrow</button>
+      ${state.user?.role === "admin" ? `<button class="btn-outline" type="button" onclick="openEditEquipment('${escapeText(item.id)}')">Edit Equipment</button>` : ""}
     </article>
   `).join("") : `<p class="empty-state">No equipment matched your search.</p>`;
 }
@@ -385,6 +442,7 @@ function renderPeople() {
         <div><i class="fa-solid fa-phone"></i><span>${item.phone}</span></div>
         <div><i class="fa-solid fa-location-dot"></i><span>${item.office}</span></div>
       </div>
+      ${state.user?.role === "admin" ? `<button class="btn-outline" type="button" onclick="openEditPerson('${escapeText(item.id)}')">Edit Contact</button>` : ""}
     </article>
   `).join("") : `<p class="empty-state">No directory entries matched your search.</p>`;
 }
@@ -405,6 +463,7 @@ function renderLibrary() {
       <h3 class="book-title">${item.title}</h3>
       <p class="book-author">${item.author}</p>
       <button class="btn-primary" type="button" onclick="openBookBorrow('${escapeText(item.id)}', '${escapeText(item.title)}')">Borrow</button>
+      ${state.user?.role === "admin" ? `<button class="btn-outline" type="button" onclick="openEditBook('${escapeText(item.id)}')">Edit Book</button>` : ""}
     </article>
   `).join("") : `<p class="empty-state">No books matched your search.</p>`;
 }
@@ -433,6 +492,7 @@ function renderStudentServices() {
         <div class="student-metric"><strong>${getServicePrice(item)}</strong><span>Price / Night</span></div>
       </div>
       <button class="btn-primary" type="button" onclick="openServiceBooking('${escapeText(item.id)}', '${escapeText(item.name)}')">Reserve Room</button>
+      ${state.user?.role === "admin" ? `<button class="btn-outline" type="button" onclick="openEditService('${escapeText(item.id)}')">Edit Service</button>` : ""}
     </article>
   `).join("") : `<p class="empty-state">No accommodation services matched your search.</p>`;
 }
@@ -621,6 +681,145 @@ function openServiceBooking(id, name) {
   });
 }
 
+function openFacilityCalendar(id, name) {
+  api(`/api/facilities/${id}/calendar`)
+    .then((data) => {
+      const start = new Date(data.start);
+      const bookings = data.bookings || [];
+      const cells = [];
+      const calendarStart = new Date(start);
+      const dayOffset = calendarStart.getDay();
+      calendarStart.setDate(calendarStart.getDate() - dayOffset);
+
+      for (let index = 0; index < 42; index += 1) {
+        const day = new Date(calendarStart);
+        day.setDate(calendarStart.getDate() + index);
+        const iso = day.toISOString().slice(0, 10);
+        const match = bookings.find((booking) => iso >= booking.start_date && iso <= booking.end_date);
+        const isMuted = day.getMonth() !== start.getMonth();
+        cells.push(`
+          <div class="calendar-cell ${isMuted ? "muted" : ""} ${match ? match.status : ""}">
+            <span class="calendar-day">${day.getDate()}</span>
+            ${match ? `<span class="calendar-note">${match.status}<br>${match.resource_name || match.user_name}</span>` : ""}
+          </div>
+        `);
+      }
+
+      modalTitle.textContent = `${name} Calendar`;
+      modalForm.innerHTML = `
+        <div class="calendar-panel">
+          <div class="calendar-grid">
+            ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => `<div class="calendar-head">${day}</div>`).join("")}
+            ${cells.join("")}
+          </div>
+          <div class="modal-actions">
+            <button class="btn-outline" type="button" id="calendarCloseBtn">Close</button>
+          </div>
+        </div>
+      `;
+      modalForm.onsubmit = (event) => event.preventDefault();
+      modalForm.querySelector("#calendarCloseBtn").addEventListener("click", closeModal);
+      actionModal.classList.remove("hidden");
+    })
+    .catch((error) => showToast(error.message, true));
+}
+
+function openEditFacility(id) {
+  const item = state.facilities.find((entry) => entry.id === id);
+  if (!item) return;
+  openModal({
+    title: `Edit ${item.name}`,
+    submitLabel: "Save Changes",
+    fields: [
+      { name: "name", value: item.name, required: true },
+      { name: "category", value: item.category, required: true },
+      { name: "capacity", type: "number", value: item.capacity, required: true, min: "1" },
+      { name: "location", value: item.location, required: true },
+      { name: "description", type: "textarea", value: item.description || "" }
+    ],
+    onSubmit: async (payload) => updateResource(`/api/admin/facilities/${id}`, payload, loadFacilities, "Facility updated successfully.")
+  });
+}
+
+function openEditEquipment(id) {
+  const item = state.equipment.find((entry) => entry.id === id);
+  if (!item) return;
+  openModal({
+    title: `Edit ${item.name}`,
+    submitLabel: "Save Changes",
+    fields: [
+      { name: "name", value: item.name, required: true },
+      { name: "category", value: item.category, required: true },
+      { name: "total_quantity", type: "number", value: item.total_quantity, required: true, min: "1" },
+      { name: "description", type: "textarea", value: item.description || "" }
+    ],
+    onSubmit: async (payload) => updateResource(`/api/admin/equipment/${id}`, payload, loadEquipment, "Equipment updated successfully.")
+  });
+}
+
+function openEditPerson(id) {
+  const item = state.people.find((entry) => entry.id === id);
+  if (!item) return;
+  openModal({
+    title: `Edit ${item.name}`,
+    submitLabel: "Save Changes",
+    fields: [
+      { name: "name", value: item.name, required: true },
+      { name: "title", value: item.title, required: true },
+      { name: "department", value: item.department, required: true },
+      { name: "email", type: "email", value: item.email, required: true },
+      { name: "phone", value: item.phone, required: true },
+      { name: "office", value: item.office, required: true }
+    ],
+    onSubmit: async (payload) => updateResource(`/api/admin/people/${id}`, payload, loadPeople, "Staff contact updated successfully.")
+  });
+}
+
+function openEditBook(id) {
+  const item = state.books.find((entry) => entry.id === id);
+  if (!item) return;
+  openModal({
+    title: `Edit ${item.title}`,
+    submitLabel: "Save Changes",
+    fields: [
+      { name: "title", value: item.title, required: true },
+      { name: "author", value: item.author, required: true },
+      { name: "isbn", value: item.isbn, required: true },
+      { name: "total_quantity", type: "number", value: item.total_quantity, required: true, min: "1" },
+      { name: "description", type: "textarea", value: item.description || "" }
+    ],
+    onSubmit: async (payload) => updateResource(`/api/admin/books/${id}`, payload, loadLibrary, "Book updated successfully.")
+  });
+}
+
+function openEditService(id) {
+  const item = state.services.find((entry) => entry.id === id);
+  if (!item) return;
+  openModal({
+    title: `Edit ${item.name}`,
+    submitLabel: "Save Changes",
+    fields: [
+      { name: "name", value: item.name, required: true },
+      { name: "service_type", value: item.service_type, required: true },
+      { name: "capacity", type: "number", value: item.capacity, required: true, min: "1" },
+      { name: "description", type: "textarea", value: item.description || "" }
+    ],
+    onSubmit: async (payload) => updateResource(`/api/admin/student-services/${id}`, payload, loadStudentServices, "Student service updated successfully.")
+  });
+}
+
+async function updateResource(path, payload, reloadFn) {
+  try {
+    const data = await api(path, { method: "PUT", body: JSON.stringify(payload) });
+    closeModal();
+    showToast(data.message);
+    await reloadFn();
+    await loadDashboard();
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
 function applySearch(items, mapper) {
   if (!state.search) return items;
   return items.filter((item) => mapper(item).toLowerCase().includes(state.search));
@@ -676,6 +875,12 @@ window.openFacilityBooking = openFacilityBooking;
 window.openEquipmentBooking = openEquipmentBooking;
 window.openBookBorrow = openBookBorrow;
 window.openServiceBooking = openServiceBooking;
+window.openFacilityCalendar = openFacilityCalendar;
+window.openEditFacility = openEditFacility;
+window.openEditEquipment = openEditEquipment;
+window.openEditPerson = openEditPerson;
+window.openEditBook = openEditBook;
+window.openEditService = openEditService;
 window.reviewRequest = reviewRequest;
 window.setFacilityCategory = setFacilityCategory;
 window.deleteResource = deleteResource;

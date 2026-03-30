@@ -958,6 +958,27 @@ a {
     justify-content: center;
 }
 
+.card-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 14px;
+}
+
+.mini-action {
+    width: 100%;
+    border-radius: 14px;
+    padding: 11px 14px;
+    border: 1px solid rgba(255,255,255,0.08);
+    background: rgba(255,255,255,0.04);
+    color: var(--text);
+    cursor: pointer;
+}
+
+.mini-action:hover {
+    border-color: rgba(255,255,255,0.2);
+}
+
 .equipment-card::before,
 .student-card::before {
     content: "";
@@ -1277,6 +1298,89 @@ a {
     grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.history-layout {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px;
+}
+
+.history-list {
+    display: grid;
+    gap: 14px;
+}
+
+.history-item {
+    padding: 16px;
+    border-radius: 18px;
+    background: #1d1f45;
+    border: 1px solid rgba(255,255,255,0.06);
+    display: grid;
+    gap: 8px;
+}
+
+.history-item strong {
+    font-family: "Outfit", sans-serif;
+    font-size: 1.05rem;
+}
+
+.history-meta {
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.calendar-panel {
+    display: grid;
+    gap: 16px;
+}
+
+.calendar-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.calendar-head {
+    font-size: 0.84rem;
+    color: var(--muted);
+    text-align: center;
+    padding-bottom: 6px;
+}
+
+.calendar-cell {
+    min-height: 72px;
+    border-radius: 14px;
+    border: 1px solid rgba(255,255,255,0.06);
+    background: #1a1b3d;
+    padding: 10px;
+    display: grid;
+    align-content: start;
+    gap: 6px;
+}
+
+.calendar-cell.muted {
+    opacity: 0.35;
+}
+
+.calendar-cell.approved {
+    border-color: rgba(18,223,182,0.35);
+    background: rgba(18,223,182,0.1);
+}
+
+.calendar-cell.pending {
+    border-color: rgba(255,195,29,0.3);
+    background: rgba(255,195,29,0.09);
+}
+
+.calendar-day {
+    font-weight: 700;
+}
+
+.calendar-note {
+    font-size: 0.72rem;
+    color: var(--muted);
+    line-height: 1.3;
+}
+
 .queue-body {
     display: grid;
     gap: 14px;
@@ -1443,6 +1547,7 @@ a {
     .dashboard-main-layout,
     .dashboard-grid,
     .settings-layout,
+    .history-layout,
     .card-grid,
     .queue-grid,
     .announcement-row {

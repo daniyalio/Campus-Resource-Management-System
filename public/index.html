@@ -72,6 +72,7 @@
 
             <nav class="sidebar-nav">
                 <a href="#" class="nav-item active" data-module="dashboard"><i class="fa-solid fa-border-all"></i><span>Dashboard</span></a>
+                <a href="#" class="nav-item" data-module="myRequests"><i class="fa-solid fa-clock-rotate-left"></i><span>My Requests</span></a>
                 <a href="#" class="nav-item admin-only hidden" data-module="adminRequestsModule"><i class="fa-solid fa-clipboard-check"></i><span>Approval Queue</span></a>
                 <a href="#" class="nav-item" data-module="facilities"><i class="fa-regular fa-building"></i><span>Facilities</span></a>
                 <a href="#" class="nav-item" data-module="equipment"><i class="fa-solid fa-desktop"></i><span>Equipment</span></a>
@@ -182,6 +183,33 @@
                                 <button class="metric-pill admin-only hidden" id="pendingApprovals">0 pending</button>
                             </div>
                             <div class="recent-stack" id="recentBookings"></div>
+                        </article>
+                    </div>
+                </section>
+
+                <section class="module" id="myRequests">
+                    <div class="section-heading">
+                        <div>
+                            <h1><i class="fa-solid fa-clock-rotate-left"></i> My Requests</h1>
+                            <p>Track your facility, equipment, library, and accommodation activity.</p>
+                        </div>
+                    </div>
+                    <div class="history-layout">
+                        <article class="panel">
+                            <div class="panel-header"><h3>Facility Requests</h3></div>
+                            <div class="history-list" id="myFacilityRequests"></div>
+                        </article>
+                        <article class="panel">
+                            <div class="panel-header"><h3>Equipment Requests</h3></div>
+                            <div class="history-list" id="myEquipmentRequests"></div>
+                        </article>
+                        <article class="panel">
+                            <div class="panel-header"><h3>Library Borrowings</h3></div>
+                            <div class="history-list" id="myLibraryRequests"></div>
+                        </article>
+                        <article class="panel">
+                            <div class="panel-header"><h3>Accommodation Requests</h3></div>
+                            <div class="history-list" id="myServiceRequests"></div>
                         </article>
                     </div>
                 </section>

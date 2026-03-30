@@ -358,6 +358,17 @@ async function serializeBook(book) {
   };
 }
 
+function bookingRecord(type, resourceName, startDate, endDate, status, extra = {}) {
+  return {
+    type,
+    resource_name: resourceName,
+    start_date: startDate.toISOString().slice(0, 10),
+    end_date: endDate.toISOString().slice(0, 10),
+    status,
+    ...extra
+  };
+}
+
 async function seedDatabase() {
   const existingUsers = await User.countDocuments();
   if (existingUsers) {
@@ -500,6 +511,45 @@ app.get("/api/me", requireAuth, asyncHandler(async (req, res) => {
   res.json({ user: serializeUser(req.user) });
 }));
 
+app.get("/api/my-activity", requireAuth, asyncHandler(async (req, res) => {
+  const [facilityBookings, equipmentBookings, bookBorrowings, serviceBookings] = await Promise.all([
+    FacilityBooking.find({ userId: req.user._id }).sort({ createdAt: -1 }).populate("facilityId"),
+    EquipmentBooking.find({ userId: req.user._id }).sort({ createdAt: -1 }).populate("equipmentId"),
+    BookBorrowing.find({ userId: req.user._id }).sort({ createdAt: -1 }).populate("bookId"),
+    StudentServiceBooking.find({ userId: req.user._id }).sort({ createdAt: -1 }).populate("serviceItemId")
+  ]);
+
+  res.json({
+    facilityBookings: facilityBookings.map((row) =>
+      bookingRecord("Facility", row.facilityId?.name || "Facility", row.startDate, row.endDate, row.status, {
+        id: String(row._id),
+        purpose: row.purpose,
+        admin_note: row.adminNote || ""
+      })
+    ),
+    equipmentBookings: equipmentBookings.map((row) =>
+      bookingRecord("Equipment", row.equipmentId?.name || "Equipment", row.startDate, row.endDate, row.status, {
+        id: String(row._id),
+        quantity: row.quantity,
+        purpose: row.purpose,
+        admin_note: row.adminNote || ""
+      })
+    ),
+    bookBorrowings: bookBorrowings.map((row) =>
+      bookingRecord("Library", row.bookId?.title || "Book", row.startDate, row.endDate, row.status, {
+        id: String(row._id),
+        quantity: row.quantity
+      })
+    ),
+    serviceBookings: serviceBookings.map((row) =>
+      bookingRecord("Student Service", row.serviceItemId?.name || "Service", row.startDate, row.endDate, row.status, {
+        id: String(row._id),
+        details: row.details
+      })
+    )
+  });
+}));
+
 app.get("/api/dashboard", requireAuth, asyncHandler(async (req, res) => {
   const [totalFacilities, activeBookings, totalUsers, equipmentItems, announcements, facilities] = await Promise.all([
     Facility.countDocuments({ isActive: true }),
@@ -564,6 +614,39 @@ app.get("/api/facilities", requireAuth, asyncHandler(async (req, res) => {
   res.json({ categories: categories.map((item) => item.name), items });
 }));
 
+app.get("/api/facilities/:id/calendar", requireAuth, asyncHandler(async (req, res) => {
+  const facility = await Facility.findById(req.params.id);
+  if (!facility) {
+    return res.status(404).json({ detail: "Facility not found." });
+  }
+
+  const start = parseDate(req.query.start) || new Date();
+  const end = parseDate(req.query.end) || new Date(new Date().setDate(new Date().getDate() + 41));
+
+  const bookings = await FacilityBooking.find({
+    facilityId: facility._id,
+    ...overlaps(start, end)
+  }).sort({ startDate: 1 }).populate("userId");
+
+  res.json({
+    facility: {
+      id: String(facility._id),
+      name: facility.name,
+      location: facility.location
+    },
+    start: start.toISOString().slice(0, 10),
+    end: end.toISOString().slice(0, 10),
+    bookings: bookings.map((booking) => ({
+      id: String(booking._id),
+      start_date: booking.startDate.toISOString().slice(0, 10),
+      end_date: booking.endDate.toISOString().slice(0, 10),
+      status: booking.status,
+      user_name: booking.userId?.fullName || "User",
+      purpose: booking.purpose
+    }))
+  });
+}));
+
 app.post("/api/facilities/bookings", requireAuth, asyncHandler(async (req, res) => {
   const { facility_id, start_date, end_date, purpose } = req.body;
   const { start, end } = ensureValidDateRange(start_date, end_date);
@@ -592,6 +675,23 @@ app.post("/api/admin/facilities", requireAuth, requireAdmin, asyncHandler(async 
 
   await Facility.create({ name, categoryId: categoryDoc._id, capacity, location, description: description || "" });
   res.json({ message: "Facility added successfully." });
+}));
+
+app.put("/api/admin/facilities/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const { name, category, capacity, location, description } = req.body;
+  let categoryDoc = await FacilityCategory.findOne({ name: new RegExp(`^${String(category).trim()}$`, "i") });
+  if (!categoryDoc) {
+    categoryDoc = await FacilityCategory.create({ name: category.trim(), icon: "fa-building" });
+  }
+
+  await Facility.findByIdAndUpdate(req.params.id, {
+    name,
+    categoryId: categoryDoc._id,
+    capacity: Number(capacity),
+    location,
+    description: description || ""
+  });
+  res.json({ message: "Facility updated successfully." });
 }));
 
 app.get("/api/equipment", requireAuth, asyncHandler(async (req, res) => {
@@ -634,6 +734,17 @@ app.post("/api/admin/equipment", requireAuth, requireAdmin, asyncHandler(async (
   res.json({ message: "Equipment added successfully." });
 }));
 
+app.put("/api/admin/equipment/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const { name, category, total_quantity, description } = req.body;
+  await Equipment.findByIdAndUpdate(req.params.id, {
+    name,
+    category,
+    totalQuantity: Number(total_quantity),
+    description: description || ""
+  });
+  res.json({ message: "Equipment updated successfully." });
+}));
+
 app.get("/api/people", requireAuth, asyncHandler(async (req, res) => {
   const items = await Person.find().sort({ department: 1, name: 1 });
   res.json({
@@ -653,6 +764,12 @@ app.post("/api/admin/people", requireAuth, requireAdmin, asyncHandler(async (req
   const { name, title, department, email, phone, office } = req.body;
   await Person.create({ name, title, department, email, phone, office });
   res.json({ message: "Staff contact added successfully." });
+}));
+
+app.put("/api/admin/people/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const { name, title, department, email, phone, office } = req.body;
+  await Person.findByIdAndUpdate(req.params.id, { name, title, department, email, phone, office });
+  res.json({ message: "Staff contact updated successfully." });
 }));
 
 app.get("/api/library", requireAuth, asyncHandler(async (req, res) => {
@@ -689,6 +806,18 @@ app.post("/api/admin/books", requireAuth, requireAdmin, asyncHandler(async (req,
   const { title, author, isbn, total_quantity, description } = req.body;
   await Book.create({ title, author, isbn, totalQuantity: Number(total_quantity), description: description || "" });
   res.json({ message: "Book added successfully." });
+}));
+
+app.put("/api/admin/books/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const { title, author, isbn, total_quantity, description } = req.body;
+  await Book.findByIdAndUpdate(req.params.id, {
+    title,
+    author,
+    isbn,
+    totalQuantity: Number(total_quantity),
+    description: description || ""
+  });
+  res.json({ message: "Book updated successfully." });
 }));
 
 app.get("/api/student-services", requireAuth, asyncHandler(async (req, res) => {
@@ -733,6 +862,17 @@ app.post("/api/admin/student-services", requireAuth, requireAdmin, asyncHandler(
   const { name, service_type, capacity, description } = req.body;
   await StudentServiceItem.create({ name, serviceType: service_type, capacity: Number(capacity), description: description || "" });
   res.json({ message: "Student service item added successfully." });
+}));
+
+app.put("/api/admin/student-services/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const { name, service_type, capacity, description } = req.body;
+  await StudentServiceItem.findByIdAndUpdate(req.params.id, {
+    name,
+    serviceType: service_type,
+    capacity: Number(capacity),
+    description: description || ""
+  });
+  res.json({ message: "Student service updated successfully." });
 }));
 
 app.post("/api/admin/announcements", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
