@@ -462,7 +462,7 @@ function renderLibrary() {
       <div class="book-cover"><i class="fa-solid fa-book-open"></i></div>
       <h3 class="book-title">${item.title}</h3>
       <p class="book-author">${item.author}</p>
-      <button class="btn-primary" type="button" onclick="openBookBorrow('${escapeText(item.id)}', '${escapeText(item.title)}')">Borrow</button>
+      <button class="btn-primary" type="button" onclick="openBookBorrow('${escapeText(item.id)}', '${escapeText(item.title)}')">Request Book</button>
       ${state.user?.role === "admin" ? `<button class="btn-outline" type="button" onclick="openEditBook('${escapeText(item.id)}')">Edit Book</button>` : ""}
     </article>
   `).join("") : `<p class="empty-state">No books matched your search.</p>`;
@@ -502,6 +502,7 @@ async function loadAdminRequests() {
   const data = await api("/api/admin/requests");
   renderApprovalQueue("facilityRequests", data.facilityRequests, "facility-bookings");
   renderApprovalQueue("equipmentRequests", data.equipmentRequests, "equipment-bookings");
+  renderApprovalQueue("libraryRequests", data.libraryRequests, "library-borrowings");
   renderApprovalQueue("serviceRequests", data.serviceRequests, "service-bookings");
 }
 
@@ -531,7 +532,7 @@ async function reviewRequest(endpoint, id, statusValue) {
       body: JSON.stringify({ status: statusValue, admin_note: note })
     });
     showToast(data.message);
-    await Promise.all([loadDashboard(), loadFacilities(), loadEquipment(), loadStudentServices(), loadAdminRequests()]);
+    await Promise.all([loadDashboard(), loadFacilities(), loadEquipment(), loadLibrary(), loadStudentServices(), loadMyActivity(), loadAdminRequests()]);
   } catch (error) {
     showToast(error.message, true);
   }
@@ -637,8 +638,8 @@ function openEquipmentBooking(id, name) {
 
 function openBookBorrow(id, title) {
   openModal({
-    title: `Borrow ${title}`,
-    submitLabel: "Borrow Book",
+    title: `Request ${title}`,
+    submitLabel: "Send Request",
     fields: [
       { name: "book_id", type: "hidden", value: id },
       { name: "quantity", type: "number", placeholder: "Copies", value: "1", min: "1", required: true },
@@ -650,7 +651,7 @@ function openBookBorrow(id, title) {
         const data = await api("/api/library/borrowings", { method: "POST", body: JSON.stringify(payload) });
         closeModal();
         showToast(data.message);
-        await Promise.all([loadDashboard(), loadLibrary()]);
+        await Promise.all([loadDashboard(), loadLibrary(), loadMyActivity(), loadAdminRequests().catch(() => {})]);
       } catch (error) {
         showToast(error.message, true);
       }

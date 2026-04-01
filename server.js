@@ -121,7 +121,10 @@ const bookBorrowingSchema = new Schema(
     quantity: { type: Number, required: true, min: 1 },
     startDate: { type: Date, required: true },
     endDate: { type: Date, required: true },
-    status: { type: String, enum: ["approved"], default: "approved" }
+    status: { type: String, enum: ["pending", "approved", "rejected"], default: "pending" },
+    adminNote: { type: String, default: "" },
+    reviewedAt: Date,
+    reviewedById: { type: Schema.Types.ObjectId, ref: "User" }
   },
   { timestamps: true }
 );
@@ -372,6 +375,22 @@ function bookingRecord(type, resourceName, startDate, endDate, status, extra = {
 async function seedDatabase() {
   const existingUsers = await User.countDocuments();
   if (existingUsers) {
+    const auditoriumCategory = await FacilityCategory.findOne({ name: /^auditorium$/i });
+    const auditoriumFacilityIds = auditoriumCategory
+      ? (await Facility.find({ categoryId: auditoriumCategory._id }).select("_id")).map((item) => item._id)
+      : [];
+
+    if (auditoriumFacilityIds.length) {
+      await Promise.all([
+        FacilityBooking.deleteMany({ facilityId: { $in: auditoriumFacilityIds } }),
+        Facility.deleteMany({ _id: { $in: auditoriumFacilityIds } })
+      ]);
+    }
+
+    if (auditoriumCategory) {
+      await FacilityCategory.findByIdAndDelete(auditoriumCategory._id);
+    }
+
     await User.updateOne({ email: "admin@campus.local" }, { $set: { email: "admin@campus.edu" } });
     await User.updateOne({ email: "student@campus.local" }, { $set: { email: "student@campus.edu" } });
     if ((await Announcement.countDocuments()) === 0) {
@@ -402,7 +421,6 @@ async function seedDatabase() {
   const categories = await FacilityCategory.create([
     { name: "Classroom", icon: "fa-chalkboard" },
     { name: "Labs", icon: "fa-flask" },
-    { name: "Auditorium", icon: "fa-building-columns" },
     { name: "Sports", icon: "fa-basketball" },
     { name: "Meeting", icon: "fa-users" }
   ]);
@@ -414,8 +432,6 @@ async function seedDatabase() {
     { name: "Class 2", categoryId: categoryMap.Classroom, capacity: 35, location: "Academic Block A", description: "Lecture room for seminars." },
     { name: "Lab 1", categoryId: categoryMap.Labs, capacity: 25, location: "Science Wing", description: "Computer lab with 30 systems." },
     { name: "Lab 2", categoryId: categoryMap.Labs, capacity: 20, location: "Science Wing", description: "Physics and electronics lab." },
-    { name: "Kalam Hall", categoryId: categoryMap.Auditorium, capacity: 200, location: "Main Auditorium", description: "Large events and ceremonies." },
-    { name: "Loyola Hall", categoryId: categoryMap.Auditorium, capacity: 150, location: "Cultural Centre", description: "Mid-sized presentations and guest talks." },
     { name: "Basketball Court", categoryId: categoryMap.Sports, capacity: 30, location: "Sports Block", description: "Indoor basketball practice." },
     { name: "Sports Complex", categoryId: categoryMap.Sports, capacity: 120, location: "Sports Block", description: "Multi-use sports space." },
     { name: "Xavier Main Ground", categoryId: categoryMap.Sports, capacity: 400, location: "Outdoor Grounds", description: "Outdoor sports and gatherings." },
@@ -538,7 +554,8 @@ app.get("/api/my-activity", requireAuth, asyncHandler(async (req, res) => {
     bookBorrowings: bookBorrowings.map((row) =>
       bookingRecord("Library", row.bookId?.title || "Book", row.startDate, row.endDate, row.status, {
         id: String(row._id),
-        quantity: row.quantity
+        quantity: row.quantity,
+        admin_note: row.adminNote || ""
       })
     ),
     serviceBookings: serviceBookings.map((row) =>
@@ -570,12 +587,13 @@ app.get("/api/dashboard", requireAuth, asyncHandler(async (req, res) => {
 
   let pendingRequests = 0;
   if (req.user.role === "admin") {
-    const [pendingFacilities, pendingEquipment, pendingServices] = await Promise.all([
+    const [pendingFacilities, pendingEquipment, pendingLibrary, pendingServices] = await Promise.all([
       FacilityBooking.countDocuments({ status: "pending" }),
       EquipmentBooking.countDocuments({ status: "pending" }),
+      BookBorrowing.countDocuments({ status: "pending" }),
       StudentServiceBooking.countDocuments({ status: "pending" })
     ]);
-    pendingRequests = pendingFacilities + pendingEquipment + pendingServices;
+    pendingRequests = pendingFacilities + pendingEquipment + pendingLibrary + pendingServices;
   }
 
   const distributionMap = facilities.reduce((acc, facility) => {
@@ -796,10 +814,10 @@ app.post("/api/library/borrowings", requireAuth, asyncHandler(async (req, res) =
     quantity,
     startDate: start,
     endDate: end,
-    status: "approved"
+    status: "pending"
   });
 
-  res.json({ message: "Book reserved successfully." });
+  res.json({ message: "Library request submitted for admin approval." });
 }));
 
 app.post("/api/admin/books", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
@@ -928,9 +946,10 @@ app.delete("/api/admin/student-services/:id", requireAuth, requireAdmin, asyncHa
 }));
 
 app.get("/api/admin/requests", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
-  const [facilityRequests, equipmentRequests, serviceRequests] = await Promise.all([
+  const [facilityRequests, equipmentRequests, libraryRequests, serviceRequests] = await Promise.all([
     FacilityBooking.find().sort({ createdAt: -1 }).populate("facilityId").populate("userId"),
     EquipmentBooking.find().sort({ createdAt: -1 }).populate("equipmentId").populate("userId"),
+    BookBorrowing.find().sort({ createdAt: -1 }).populate("bookId").populate("userId"),
     StudentServiceBooking.find().sort({ createdAt: -1 }).populate("serviceItemId").populate("userId")
   ]);
 
@@ -956,6 +975,16 @@ app.get("/api/admin/requests", requireAuth, requireAdmin, asyncHandler(async (re
       status: row.status,
       admin_note: row.adminNote
     })),
+    libraryRequests: libraryRequests.map((row) => ({
+      id: String(row._id),
+      resource_name: row.bookId?.title || "Book",
+      user_name: row.userId?.fullName || "User",
+      start_date: row.startDate.toISOString().slice(0, 10),
+      end_date: row.endDate.toISOString().slice(0, 10),
+      quantity: row.quantity,
+      status: row.status,
+      admin_note: row.adminNote
+    })),
     serviceRequests: serviceRequests.map((row) => ({
       id: String(row._id),
       resource_name: row.serviceItemId?.name || "Service",
@@ -966,6 +995,32 @@ app.get("/api/admin/requests", requireAuth, requireAdmin, asyncHandler(async (re
       status: row.status
     }))
   });
+}));
+
+app.post("/api/admin/library-borrowings/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const { status, admin_note } = req.body;
+  const borrowing = await BookBorrowing.findById(req.params.id);
+  if (!borrowing) {
+    return res.status(404).json({ detail: "Library request not found." });
+  }
+
+  if (!["approved", "rejected"].includes(status)) {
+    return res.status(400).json({ detail: "Invalid status." });
+  }
+
+  if (status === "approved") {
+    const available = await bookAvailableQuantity(borrowing.bookId, borrowing.startDate, borrowing.endDate);
+    if (available < borrowing.quantity) {
+      return res.status(400).json({ detail: "Not enough book copies are available for approval." });
+    }
+  }
+
+  borrowing.status = status;
+  borrowing.adminNote = admin_note || "";
+  borrowing.reviewedAt = new Date();
+  borrowing.reviewedById = req.user._id;
+  await borrowing.save();
+  res.json({ message: `Library request ${status}.` });
 }));
 
 app.post("/api/admin/facility-bookings/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
