@@ -108,6 +108,7 @@
                     </button>
                     <button class="header-icon" id="showAnnouncementsBtn" title="Announcements">
                         <i class="fa-regular fa-bell"></i>
+                        <span class="notification-badge hidden" id="notificationBadge">0</span>
                     </button>
                 </div>
             </header>
@@ -175,6 +176,26 @@
                                 </form>
                                 <div class="announcement-feed" id="announcements"></div>
                             </article>
+
+                            <article class="panel panel-wide admin-only hidden" id="adminInsightsPanel">
+                                <div class="panel-header">
+                                    <h3><i class="fa-solid fa-chart-line"></i> Admin Insights</h3>
+                                </div>
+                                <div class="insights-grid">
+                                    <div class="insight-card">
+                                        <h4>Low Stock Equipment</h4>
+                                        <div class="insight-list" id="lowStockEquipment"></div>
+                                    </div>
+                                    <div class="insight-card">
+                                        <h4>Most Booked Facilities</h4>
+                                        <div class="insight-list" id="popularResources"></div>
+                                    </div>
+                                    <div class="insight-card">
+                                        <h4>Recent Announcements</h4>
+                                        <div class="insight-list" id="recentAnnouncementList"></div>
+                                    </div>
+                                </div>
+                            </article>
                         </div>
 
                         <article class="panel panel-side">
@@ -193,6 +214,17 @@
                             <h1><i class="fa-solid fa-clock-rotate-left"></i> My Requests</h1>
                             <p>Track your facility, equipment, library, and accommodation activity.</p>
                         </div>
+                    </div>
+                    <div class="filter-row">
+                        <label class="filter-control">
+                            <span>Status</span>
+                            <select id="requestStatusFilter">
+                                <option value="">All statuses</option>
+                                <option value="pending">Pending</option>
+                                <option value="approved">Approved</option>
+                                <option value="rejected">Rejected</option>
+                            </select>
+                        </label>
                     </div>
                     <div class="history-layout">
                         <article class="panel">
@@ -222,6 +254,16 @@
                         </div>
                         <button class="btn-secondary admin-only hidden" id="showAddFacilityForm">Add Facility</button>
                     </div>
+                    <div class="filter-row">
+                        <label class="filter-control">
+                            <span>Availability</span>
+                            <select id="facilityAvailabilityFilter">
+                                <option value="">All</option>
+                                <option value="Available">Available</option>
+                                <option value="Reserved">Reserved</option>
+                            </select>
+                        </label>
+                    </div>
                     <div class="pill-row" id="facilityFilterChips"></div>
                     <form class="admin-form admin-only hidden" id="facilityCreateForm">
                         <input name="name" type="text" placeholder="Facility name" required>
@@ -241,6 +283,22 @@
                             <p>Browse and borrow campus equipment and devices.</p>
                         </div>
                     </div>
+                    <div class="filter-row">
+                        <label class="filter-control">
+                            <span>Category</span>
+                            <select id="equipmentCategoryFilter">
+                                <option value="">All categories</option>
+                            </select>
+                        </label>
+                        <label class="filter-control">
+                            <span>Availability</span>
+                            <select id="equipmentAvailabilityFilter">
+                                <option value="">All</option>
+                                <option value="available">Available now</option>
+                                <option value="unavailable">Out of stock</option>
+                            </select>
+                        </label>
+                    </div>
                     <form class="admin-form admin-only hidden" id="equipmentCreateForm">
                         <input name="name" type="text" placeholder="Equipment name" required>
                         <input name="category" type="text" placeholder="Category" required>
@@ -257,6 +315,14 @@
                             <h1><i class="fa-regular fa-user-group"></i> Campus Directory</h1>
                             <p>Find faculty and staff contact information.</p>
                         </div>
+                    </div>
+                    <div class="filter-row">
+                        <label class="filter-control">
+                            <span>Department</span>
+                            <select id="peopleDepartmentFilter">
+                                <option value="">All departments</option>
+                            </select>
+                        </label>
                     </div>
                     <form class="admin-form admin-only hidden" id="personCreateForm">
                         <input name="name" type="text" placeholder="Name" required>
@@ -277,6 +343,16 @@
                             <p>Digital catalog and book borrowing system.</p>
                         </div>
                     </div>
+                    <div class="filter-row">
+                        <label class="filter-control">
+                            <span>Availability</span>
+                            <select id="libraryAvailabilityFilter">
+                                <option value="">All</option>
+                                <option value="available">Available now</option>
+                                <option value="unavailable">Fully booked</option>
+                            </select>
+                        </label>
+                    </div>
                     <form class="admin-form admin-only hidden" id="bookCreateForm">
                         <input name="title" type="text" placeholder="Book title" required>
                         <input name="author" type="text" placeholder="Author" required>
@@ -294,6 +370,24 @@
                             <h1><i class="fa-solid fa-bed"></i> Accommodation Services</h1>
                             <p>Book campus hostels and guest hotels.</p>
                         </div>
+                    </div>
+                    <div class="filter-row">
+                        <label class="filter-control">
+                            <span>Type</span>
+                            <select id="serviceTypeFilter">
+                                <option value="">All types</option>
+                                <option value="hotel">Hotel</option>
+                                <option value="hostel">Hostel</option>
+                            </select>
+                        </label>
+                        <label class="filter-control">
+                            <span>Availability</span>
+                            <select id="serviceAvailabilityFilter">
+                                <option value="">All</option>
+                                <option value="available">Available now</option>
+                                <option value="unavailable">Fully booked</option>
+                            </select>
+                        </label>
                     </div>
                     <form class="admin-form admin-only hidden" id="serviceCreateForm">
                         <input name="name" type="text" placeholder="Service name" required>
@@ -352,7 +446,7 @@
                     <div class="section-heading">
                         <div>
                             <h1><i class="fa-solid fa-clipboard-check"></i> Approval Queue</h1>
-                            <p>Approve or reject facility, equipment, and accommodation requests.</p>
+                            <p>Approve or reject facility, equipment, library, and accommodation requests.</p>
                         </div>
                     </div>
                     <div class="queue-grid">
@@ -373,6 +467,19 @@
                 <button class="header-icon" id="closeModalBtn" type="button"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <form id="modalForm" class="modal-form"></form>
+        </div>
+    </div>
+
+    <div class="modal-shell hidden" id="notificationsModal">
+        <div class="modal-card">
+            <div class="modal-head">
+                <h3>Notifications</h3>
+                <button class="header-icon" id="closeNotificationsBtn" type="button"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="notification-modal-actions">
+                <button class="btn-outline" id="markNotificationsReadBtn" type="button">Mark all as read</button>
+            </div>
+            <div class="notification-list" id="notificationList"></div>
         </div>
     </div>
 

@@ -4,6 +4,8 @@ const state = {
   currentModule: "dashboard",
   search: "",
   facilityCategory: "",
+  notifications: [],
+  unreadNotifications: 0,
   facilities: [],
   equipment: [],
   people: [],
@@ -16,6 +18,16 @@ const state = {
     equipmentBookings: [],
     bookBorrowings: [],
     serviceBookings: []
+  },
+  filters: {
+    requestStatus: "",
+    facilityAvailability: "",
+    equipmentCategory: "",
+    equipmentAvailability: "",
+    peopleDepartment: "",
+    libraryAvailability: "",
+    serviceType: "",
+    serviceAvailability: ""
   }
 };
 
@@ -25,6 +37,8 @@ const toast = document.getElementById("toast");
 const actionModal = document.getElementById("actionModal");
 const modalTitle = document.getElementById("modalTitle");
 const modalForm = document.getElementById("modalForm");
+const notificationsModal = document.getElementById("notificationsModal");
+const notificationList = document.getElementById("notificationList");
 
 document.querySelectorAll("[data-auth-view]").forEach((button) => {
   button.addEventListener("click", () => switchAuthView(button.dataset.authView));
@@ -57,11 +71,37 @@ document.getElementById("globalSearch").addEventListener("input", (event) => {
   state.search = event.target.value.trim().toLowerCase();
   renderCurrentModule();
 });
-document.getElementById("showAnnouncementsBtn").addEventListener("click", () => showModule("dashboard"));
+document.getElementById("showAnnouncementsBtn").addEventListener("click", openNotificationsModal);
 document.getElementById("closeModalBtn").addEventListener("click", closeModal);
+document.getElementById("closeNotificationsBtn").addEventListener("click", closeNotificationsModal);
+document.getElementById("markNotificationsReadBtn").addEventListener("click", markNotificationsRead);
 actionModal.addEventListener("click", (event) => {
   if (event.target === actionModal) {
     closeModal();
+  }
+});
+notificationsModal.addEventListener("click", (event) => {
+  if (event.target === notificationsModal) {
+    closeNotificationsModal();
+  }
+});
+
+[
+  ["requestStatusFilter", "requestStatus"],
+  ["facilityAvailabilityFilter", "facilityAvailability"],
+  ["equipmentCategoryFilter", "equipmentCategory"],
+  ["equipmentAvailabilityFilter", "equipmentAvailability"],
+  ["peopleDepartmentFilter", "peopleDepartment"],
+  ["libraryAvailabilityFilter", "libraryAvailability"],
+  ["serviceTypeFilter", "serviceType"],
+  ["serviceAvailabilityFilter", "serviceAvailability"]
+].forEach(([id, key]) => {
+  const element = document.getElementById(id);
+  if (element) {
+    element.addEventListener("change", (event) => {
+      state.filters[key] = event.target.value;
+      renderCurrentModule();
+    });
   }
 });
 
@@ -171,7 +211,9 @@ function logout() {
   state.user = null;
   localStorage.removeItem("crmsToken");
   localStorage.removeItem("crmsUser");
+  window.clearInterval(bootApp.notificationsTimer);
   closeModal();
+  closeNotificationsModal();
   authShell.classList.remove("hidden");
   appShell.classList.add("hidden");
 }
@@ -184,10 +226,14 @@ async function bootApp() {
     authShell.classList.add("hidden");
     appShell.classList.remove("hidden");
     hydrateUser();
-    await Promise.all([loadDashboard(), loadMyActivity(), loadFacilities(), loadEquipment(), loadPeople(), loadLibrary(), loadStudentServices()]);
+    await Promise.all([loadDashboard(), loadNotifications(), loadMyActivity(), loadFacilities(), loadEquipment(), loadPeople(), loadLibrary(), loadStudentServices()]);
     if (state.user.role === "admin") {
       await loadAdminRequests();
     }
+    window.clearInterval(bootApp.notificationsTimer);
+    bootApp.notificationsTimer = window.setInterval(() => {
+      loadNotifications().catch(() => {});
+    }, 15000);
     showModule("dashboard");
   } catch (error) {
     logout();
@@ -247,6 +293,82 @@ async function loadDashboard() {
   renderUtilizationChart(data.stats);
   renderRecentBookings();
   renderAnnouncements();
+  renderInsights(data.insights || {});
+}
+
+async function loadNotifications() {
+  const data = await api("/api/notifications");
+  state.notifications = data.items || [];
+  state.unreadNotifications = data.unreadCount || 0;
+  renderNotifications();
+}
+
+function renderNotifications() {
+  const badge = document.getElementById("notificationBadge");
+  badge.textContent = String(state.unreadNotifications);
+  badge.classList.toggle("hidden", state.unreadNotifications < 1);
+
+  notificationList.innerHTML = state.notifications.length
+    ? state.notifications.map((item) => `
+      <article class="notification-item ${item.is_read ? "" : "unread"}">
+        <strong>${item.title}</strong>
+        <p>${item.message}</p>
+        <span class="notification-meta">${formatRelativeDate(item.created_at)}</span>
+      </article>
+    `).join("")
+    : `<p class="empty-state">No notifications yet.</p>`;
+}
+
+async function markNotificationsRead() {
+  try {
+    await api("/api/notifications/read-all", { method: "POST" });
+    await loadNotifications();
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+function openNotificationsModal() {
+  loadNotifications().catch(() => {});
+  notificationsModal.classList.remove("hidden");
+}
+
+function closeNotificationsModal() {
+  notificationsModal.classList.add("hidden");
+}
+
+function renderInsights(insights) {
+  const lowStockTarget = document.getElementById("lowStockEquipment");
+  const popularTarget = document.getElementById("popularResources");
+  const announcementTarget = document.getElementById("recentAnnouncementList");
+  if (!lowStockTarget || !popularTarget || !announcementTarget) return;
+
+  lowStockTarget.innerHTML = (insights.lowStockEquipment || []).length
+    ? insights.lowStockEquipment.map((item) => `
+      <div class="insight-item">
+        <strong>${item.name}</strong>
+        <span>${item.available}/${item.total} left</span>
+      </div>
+    `).join("")
+    : `<p class="empty-state">No low stock items.</p>`;
+
+  popularTarget.innerHTML = (insights.popularResources || []).length
+    ? insights.popularResources.map((item) => `
+      <div class="insight-item">
+        <strong>${item.name}</strong>
+        <span>${item.bookings} bookings</span>
+      </div>
+    `).join("")
+    : `<p class="empty-state">No booking trends yet.</p>`;
+
+  announcementTarget.innerHTML = (insights.recentAnnouncements || []).length
+    ? insights.recentAnnouncements.map((item) => `
+      <div class="insight-item">
+        <strong>${item.title}</strong>
+        <span>${formatRelativeDate(item.created_at)}</span>
+      </div>
+    `).join("")
+    : `<p class="empty-state">No recent announcements.</p>`;
 }
 
 async function loadMyActivity() {
@@ -307,37 +429,40 @@ function renderAnnouncements() {
 function renderMyRequests() {
   renderHistoryList("myFacilityRequests", state.activity.facilityBookings, (item) => `
     <strong>${item.resource_name}</strong>
-    <span class="history-meta">${item.start_date} to ${item.end_date}</span>
+    <span class="history-meta">${formatDateRangeLabel(item)}</span>
     <span class="history-meta">${item.purpose || "-"}</span>
     <span class="status-chip ${item.status}">${item.status}</span>
-  `);
+  `, state.filters.requestStatus);
 
   renderHistoryList("myEquipmentRequests", state.activity.equipmentBookings, (item) => `
     <strong>${item.resource_name}</strong>
-    <span class="history-meta">${item.start_date} to ${item.end_date}</span>
+    <span class="history-meta">${formatDateRangeLabel(item)}</span>
     <span class="history-meta">Qty: ${item.quantity} · ${item.purpose || "-"}</span>
     <span class="status-chip ${item.status}">${item.status}</span>
-  `);
+  `, state.filters.requestStatus);
 
   renderHistoryList("myLibraryRequests", state.activity.bookBorrowings, (item) => `
     <strong>${item.resource_name}</strong>
-    <span class="history-meta">${item.start_date} to ${item.end_date}</span>
+    <span class="history-meta">${formatDateRangeLabel(item)}</span>
     <span class="history-meta">Copies: ${item.quantity}</span>
     <span class="status-chip ${item.status}">${item.status}</span>
-  `);
+  `, state.filters.requestStatus);
 
   renderHistoryList("myServiceRequests", state.activity.serviceBookings, (item) => `
     <strong>${item.resource_name}</strong>
-    <span class="history-meta">${item.start_date} to ${item.end_date}</span>
+    <span class="history-meta">${formatDateRangeLabel(item)}</span>
     <span class="history-meta">${item.details || "-"}</span>
     <span class="status-chip ${item.status}">${item.status}</span>
-  `);
+  `, state.filters.requestStatus);
 }
 
-function renderHistoryList(targetId, items, template) {
+function renderHistoryList(targetId, items, template, statusFilter = "") {
   const target = document.getElementById(targetId);
   if (!target) return;
-  const filtered = applySearch(items || [], (item) => `${item.resource_name} ${item.start_date} ${item.end_date} ${item.status} ${item.purpose || item.details || ""}`);
+  let filtered = applySearch(items || [], (item) => `${item.resource_name} ${item.start_date} ${item.end_date} ${item.status} ${item.purpose || item.details || ""}`);
+  if (statusFilter) {
+    filtered = filtered.filter((item) => item.status === statusFilter);
+  }
   target.innerHTML = filtered.length
     ? filtered.map((item) => `<article class="history-item">${template(item)}</article>`).join("")
     : `<p class="empty-state">No records available.</p>`;
@@ -351,6 +476,11 @@ async function loadFacilities() {
     state.facilityCategory = "";
   }
   renderFacilityFilters(categories);
+  populateSelect("facilityAvailabilityFilter", [
+    { value: "", label: "All" },
+    { value: "Available", label: "Available" },
+    { value: "Reserved", label: "Reserved" }
+  ], state.filters.facilityAvailability);
   renderFacilities();
 }
 
@@ -362,10 +492,13 @@ function renderFacilityFilters(categories) {
 }
 
 function renderFacilities() {
-  const items = applySearch(
+  let items = applySearch(
     state.facilityCategory ? state.facilities.filter((item) => item.category === state.facilityCategory) : state.facilities,
     (item) => `${item.name} ${item.category} ${item.location} ${item.description}`
   );
+  if (state.filters.facilityAvailability) {
+    items = items.filter((item) => item.status === state.filters.facilityAvailability);
+  }
 
   document.getElementById("facilityGrid").innerHTML = items.length ? items.map((item) => `
     <article class="facility-card">
@@ -394,11 +527,24 @@ function renderFacilities() {
 async function loadEquipment() {
   const data = await api("/api/equipment");
   state.equipment = data.items;
+  populateSelect("equipmentCategoryFilter", [
+    { value: "", label: "All categories" },
+    ...Array.from(new Set(state.equipment.map((item) => item.category))).map((item) => ({ value: item, label: item }))
+  ], state.filters.equipmentCategory);
   renderEquipment();
 }
 
 function renderEquipment() {
-  const items = applySearch(state.equipment, (item) => `${item.name} ${item.category} ${item.description}`);
+  let items = applySearch(state.equipment, (item) => `${item.name} ${item.category} ${item.description}`);
+  if (state.filters.equipmentCategory) {
+    items = items.filter((item) => item.category === state.filters.equipmentCategory);
+  }
+  if (state.filters.equipmentAvailability === "available") {
+    items = items.filter((item) => Number(item.available_quantity) > 0);
+  }
+  if (state.filters.equipmentAvailability === "unavailable") {
+    items = items.filter((item) => Number(item.available_quantity) < 1);
+  }
   document.getElementById("equipmentGrid").innerHTML = items.length ? items.map((item) => `
     <article class="equipment-card">
       ${state.user?.role === "admin" ? `<button class="delete-btn" type="button" onclick="deleteResource('/api/admin/equipment/${item.id}', loadEquipment, 'equipment')"><i class="fa-solid fa-trash"></i></button>` : ""}
@@ -421,11 +567,18 @@ function renderEquipment() {
 async function loadPeople() {
   const data = await api("/api/people");
   state.people = data.items;
+  populateSelect("peopleDepartmentFilter", [
+    { value: "", label: "All departments" },
+    ...Array.from(new Set(state.people.map((item) => item.department))).map((item) => ({ value: item, label: item }))
+  ], state.filters.peopleDepartment);
   renderPeople();
 }
 
 function renderPeople() {
-  const items = applySearch(state.people, (item) => `${item.name} ${item.title} ${item.department} ${item.email} ${item.phone}`);
+  let items = applySearch(state.people, (item) => `${item.name} ${item.title} ${item.department} ${item.email} ${item.phone}`);
+  if (state.filters.peopleDepartment) {
+    items = items.filter((item) => item.department === state.filters.peopleDepartment);
+  }
   document.getElementById("peopleList").innerHTML = items.length ? items.map((item) => `
     <article class="person-card">
       ${state.user?.role === "admin" ? `<button class="delete-btn" type="button" onclick="deleteResource('/api/admin/people/${item.id}', loadPeople, 'person')"><i class="fa-solid fa-trash"></i></button>` : ""}
@@ -454,7 +607,13 @@ async function loadLibrary() {
 }
 
 function renderLibrary() {
-  const items = applySearch(state.books, (item) => `${item.title} ${item.author} ${item.isbn}`);
+  let items = applySearch(state.books, (item) => `${item.title} ${item.author} ${item.isbn}`);
+  if (state.filters.libraryAvailability === "available") {
+    items = items.filter((item) => Number(item.available_quantity) > 0);
+  }
+  if (state.filters.libraryAvailability === "unavailable") {
+    items = items.filter((item) => Number(item.available_quantity) < 1);
+  }
   document.getElementById("libraryGrid").innerHTML = items.length ? items.map((item) => `
     <article class="book-card">
       ${state.user?.role === "admin" ? `<button class="delete-btn" type="button" onclick="deleteResource('/api/admin/books/${item.id}', loadLibrary, 'book')"><i class="fa-solid fa-trash"></i></button>` : ""}
@@ -471,11 +630,27 @@ function renderLibrary() {
 async function loadStudentServices() {
   const data = await api("/api/student-services");
   state.services = data.items.filter((item) => ["hotel", "hostel"].includes(String(item.service_type).toLowerCase()));
+  populateSelect("serviceTypeFilter", [
+    { value: "", label: "All types" },
+    ...Array.from(new Set(state.services.map((item) => String(item.service_type).toLowerCase()))).map((item) => ({
+      value: item,
+      label: item.charAt(0).toUpperCase() + item.slice(1)
+    }))
+  ], state.filters.serviceType);
   renderStudentServices();
 }
 
 function renderStudentServices() {
-  const items = applySearch(state.services, (item) => `${item.name} ${item.service_type} ${item.description}`);
+  let items = applySearch(state.services, (item) => `${item.name} ${item.service_type} ${item.description}`);
+  if (state.filters.serviceType) {
+    items = items.filter((item) => String(item.service_type).toLowerCase() === state.filters.serviceType);
+  }
+  if (state.filters.serviceAvailability === "available") {
+    items = items.filter((item) => Number(item.available_quantity) > 0);
+  }
+  if (state.filters.serviceAvailability === "unavailable") {
+    items = items.filter((item) => Number(item.available_quantity) < 1);
+  }
   document.getElementById("studentServiceGrid").innerHTML = items.length ? items.map((item) => `
     <article class="student-card">
       ${state.user?.role === "admin" ? `<button class="delete-btn" type="button" onclick="deleteResource('/api/admin/student-services/${item.id}', loadStudentServices, 'service')"><i class="fa-solid fa-trash"></i></button>` : ""}
@@ -511,7 +686,7 @@ function renderApprovalQueue(targetId, rows, endpoint) {
     <article class="queue-item">
       <strong>${row.resource_name}${row.quantity ? ` (${row.quantity})` : ""}</strong>
       <span class="queue-meta">${row.user_name}</span>
-      <span class="queue-meta">${row.start_date} to ${row.end_date}</span>
+      <span class="queue-meta">${formatDateRangeLabel(row)}</span>
       <span class="queue-meta">${row.purpose || row.details || row.admin_note || "-"}</span>
       <span class="status-chip ${row.status}">${row.status}</span>
       ${row.status === "pending" ? `
@@ -532,7 +707,7 @@ async function reviewRequest(endpoint, id, statusValue) {
       body: JSON.stringify({ status: statusValue, admin_note: note })
     });
     showToast(data.message);
-    await Promise.all([loadDashboard(), loadFacilities(), loadEquipment(), loadLibrary(), loadStudentServices(), loadMyActivity(), loadAdminRequests()]);
+    await Promise.all([loadDashboard(), loadNotifications(), loadFacilities(), loadEquipment(), loadLibrary(), loadStudentServices(), loadMyActivity(), loadAdminRequests()]);
   } catch (error) {
     showToast(error.message, true);
   }
@@ -595,8 +770,8 @@ function openFacilityBooking(id, name) {
     submitLabel: "Send Request",
     fields: [
       { name: "facility_id", type: "hidden", value: id },
-      { name: "start_date", type: "date", required: true },
-      { name: "end_date", type: "date", required: true },
+      { name: "start_date", type: "datetime-local", required: true },
+      { name: "end_date", type: "datetime-local", required: true },
       { name: "purpose", type: "textarea", placeholder: "Purpose of booking", required: true }
     ],
     onSubmit: async (payload) => {
@@ -619,8 +794,8 @@ function openEquipmentBooking(id, name) {
     fields: [
       { name: "equipment_id", type: "hidden", value: id },
       { name: "quantity", type: "number", placeholder: "Quantity", value: "1", min: "1", required: true },
-      { name: "start_date", type: "date", required: true },
-      { name: "end_date", type: "date", required: true },
+      { name: "start_date", type: "datetime-local", required: true },
+      { name: "end_date", type: "datetime-local", required: true },
       { name: "purpose", type: "textarea", placeholder: "Purpose of request", required: true }
     ],
     onSubmit: async (payload) => {
@@ -643,8 +818,8 @@ function openBookBorrow(id, title) {
     fields: [
       { name: "book_id", type: "hidden", value: id },
       { name: "quantity", type: "number", placeholder: "Copies", value: "1", min: "1", required: true },
-      { name: "start_date", type: "date", required: true },
-      { name: "end_date", type: "date", required: true }
+      { name: "start_date", type: "datetime-local", required: true },
+      { name: "end_date", type: "datetime-local", required: true }
     ],
     onSubmit: async (payload) => {
       try {
@@ -665,8 +840,8 @@ function openServiceBooking(id, name) {
     submitLabel: "Reserve Room",
     fields: [
       { name: "service_item_id", type: "hidden", value: id },
-      { name: "start_date", type: "date", required: true },
-      { name: "end_date", type: "date", required: true },
+      { name: "start_date", type: "datetime-local", required: true },
+      { name: "end_date", type: "datetime-local", required: true },
       { name: "details", type: "textarea", placeholder: "Guest or accommodation details", required: true }
     ],
     onSubmit: async (payload) => {
@@ -821,6 +996,14 @@ async function updateResource(path, payload, reloadFn) {
   }
 }
 
+function populateSelect(id, options, selectedValue = "") {
+  const target = document.getElementById(id);
+  if (!target) return;
+  target.innerHTML = options.map((option) => `
+    <option value="${escapeText(option.value)}" ${option.value === selectedValue ? "selected" : ""}>${option.label}</option>
+  `).join("");
+}
+
 function applySearch(items, mapper) {
   if (!state.search) return items;
   return items.filter((item) => mapper(item).toLowerCase().includes(state.search));
@@ -856,10 +1039,22 @@ async function deleteResource(path, reloadFn, label) {
 
 function formatRelativeDate(value) {
   const created = new Date(value);
+  const diffMinutes = Math.max(1, Math.round((Date.now() - created.getTime()) / (1000 * 60)));
+  if (diffMinutes < 60) return `${diffMinutes} minute${diffMinutes === 1 ? "" : "s"} ago`;
   const diffHours = Math.max(1, Math.round((Date.now() - created.getTime()) / (1000 * 60 * 60)));
   if (diffHours < 24) return `${diffHours} hour${diffHours === 1 ? "" : "s"} ago`;
   const diffDays = Math.round(diffHours / 24);
   return `${diffDays} day${diffDays === 1 ? "" : "s"} ago`;
+}
+
+function formatDateRangeLabel(item) {
+  if (item.start_label && item.end_label) {
+    return `${item.start_label} to ${item.end_label}`;
+  }
+  if (item.start_date && item.end_date) {
+    return `${new Date(item.start_date).toLocaleString()} to ${new Date(item.end_date).toLocaleString()}`;
+  }
+  return "-";
 }
 
 function escapeText(value) {

@@ -378,6 +378,7 @@ a {
     display: grid;
     place-items: center;
     cursor: pointer;
+    position: relative;
 }
 
 .logout-icon:hover,
@@ -429,6 +430,22 @@ a {
     display: flex;
     align-items: center;
     gap: 12px;
+}
+
+.notification-badge {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--pink);
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
 }
 
 .page-body {
@@ -594,6 +611,42 @@ a {
     display: grid;
     gap: 22px;
     align-content: start;
+}
+
+.insights-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+}
+
+.insight-card {
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 18px;
+    background: rgba(17, 19, 47, 0.58);
+    padding: 18px;
+    display: grid;
+    gap: 14px;
+}
+
+.insight-card h4 {
+    font-family: "Outfit", sans-serif;
+}
+
+.insight-list {
+    display: grid;
+    gap: 10px;
+}
+
+.insight-item {
+    display: flex;
+    justify-content: space-between;
+    gap: 14px;
+    color: var(--muted);
+    font-size: 0.92rem;
+}
+
+.insight-item strong {
+    color: var(--text);
 }
 
 .panel {
@@ -813,6 +866,31 @@ a {
     gap: 10px;
     flex-wrap: wrap;
     margin-bottom: 20px;
+}
+
+.filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-bottom: 18px;
+}
+
+.filter-control {
+    min-width: 190px;
+    display: grid;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.filter-control select {
+    width: 100%;
+    border: 1px solid var(--border);
+    background: #17163a;
+    color: var(--text);
+    border-radius: 16px;
+    padding: 12px 14px;
+    outline: none;
 }
 
 .pill-btn {
@@ -1386,6 +1464,41 @@ a {
     gap: 14px;
 }
 
+.notification-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 12px;
+}
+
+.notification-list {
+    display: grid;
+    gap: 12px;
+    max-height: 60vh;
+    overflow-y: auto;
+}
+
+.notification-item {
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 18px;
+    background: #1d1f45;
+    padding: 16px;
+    display: grid;
+    gap: 8px;
+}
+
+.notification-item.unread {
+    border-color: rgba(255, 76, 114, 0.34);
+}
+
+.notification-item strong {
+    font-family: "Outfit", sans-serif;
+}
+
+.notification-meta {
+    color: var(--muted);
+    font-size: 0.86rem;
+}
+
 .queue-item {
     padding: 16px;
     border-radius: 18px;
@@ -1561,6 +1674,10 @@ a {
     }
 
     .dashboard-form {
+        grid-template-columns: 1fr;
+    }
+
+    .insights-grid {
         grid-template-columns: 1fr;
     }
 

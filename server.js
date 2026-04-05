@@ -161,6 +161,17 @@ const announcementSchema = new Schema(
   { timestamps: true }
 );
 
+const notificationSchema = new Schema(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    title: { type: String, required: true },
+    message: { type: String, required: true },
+    type: { type: String, enum: ["approval", "announcement", "system"], default: "system" },
+    isRead: { type: Boolean, default: false }
+  },
+  { timestamps: true }
+);
+
 const User = mongoose.model("User", userSchema);
 const SessionToken = mongoose.model("SessionToken", sessionSchema);
 const FacilityCategory = mongoose.model("FacilityCategory", facilityCategorySchema);
@@ -174,6 +185,7 @@ const BookBorrowing = mongoose.model("BookBorrowing", bookBorrowingSchema);
 const StudentServiceItem = mongoose.model("StudentServiceItem", studentServiceItemSchema);
 const StudentServiceBooking = mongoose.model("StudentServiceBooking", studentServiceBookingSchema);
 const Announcement = mongoose.model("Announcement", announcementSchema);
+const Notification = mongoose.model("Notification", notificationSchema);
 
 function asyncHandler(fn) {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -183,7 +195,7 @@ function createToken() {
   return crypto.randomBytes(32).toString("hex");
 }
 
-function parseDate(value) {
+function parseDateOnly(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
     return null;
@@ -192,11 +204,19 @@ function parseDate(value) {
   return date;
 }
 
-function ensureValidDateRange(startDate, endDate) {
-  const start = parseDate(startDate);
-  const end = parseDate(endDate);
+function parseDateTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  return date;
+}
+
+function ensureValidDateTimeRange(startDate, endDate) {
+  const start = parseDateTime(startDate);
+  const end = parseDateTime(endDate);
   if (!start || !end || end < start) {
-    const error = new Error("End date must be on or after start date.");
+    const error = new Error("End time must be on or after start time.");
     error.status = 400;
     throw error;
   }
@@ -222,9 +242,32 @@ function serializeRecentItem(type, resource, user, startDate, endDate, status) {
     type,
     resource,
     user,
-    period: `${startDate.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })} - ${endDate.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}`,
+    period: `${formatDateTime(startDate)} - ${formatDateTime(endDate)}`,
     status
   };
+}
+
+function formatDateOnly(value) {
+  return value.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+function formatDateTime(value) {
+  return value.toLocaleString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+}
+
+async function createNotification(userId, title, message, type = "system") {
+  await Notification.create({
+    userId,
+    title,
+    message,
+    type
+  });
 }
 
 async function requireAuth(req, res, next) {
@@ -365,8 +408,10 @@ function bookingRecord(type, resourceName, startDate, endDate, status, extra = {
   return {
     type,
     resource_name: resourceName,
-    start_date: startDate.toISOString().slice(0, 10),
-    end_date: endDate.toISOString().slice(0, 10),
+    start_date: startDate.toISOString(),
+    end_date: endDate.toISOString(),
+    start_label: formatDateTime(startDate),
+    end_label: formatDateTime(endDate),
     status,
     ...extra
   };
@@ -527,6 +572,27 @@ app.get("/api/me", requireAuth, asyncHandler(async (req, res) => {
   res.json({ user: serializeUser(req.user) });
 }));
 
+app.get("/api/notifications", requireAuth, asyncHandler(async (req, res) => {
+  const notifications = await Notification.find({ userId: req.user._id }).sort({ createdAt: -1 }).limit(20);
+  const unreadCount = await Notification.countDocuments({ userId: req.user._id, isRead: false });
+  res.json({
+    unreadCount,
+    items: notifications.map((item) => ({
+      id: String(item._id),
+      title: item.title,
+      message: item.message,
+      type: item.type,
+      is_read: item.isRead,
+      created_at: item.createdAt
+    }))
+  });
+}));
+
+app.post("/api/notifications/read-all", requireAuth, asyncHandler(async (req, res) => {
+  await Notification.updateMany({ userId: req.user._id, isRead: false }, { $set: { isRead: true } });
+  res.json({ message: "Notifications marked as read." });
+}));
+
 app.get("/api/my-activity", requireAuth, asyncHandler(async (req, res) => {
   const [facilityBookings, equipmentBookings, bookBorrowings, serviceBookings] = await Promise.all([
     FacilityBooking.find({ userId: req.user._id }).sort({ createdAt: -1 }).populate("facilityId"),
@@ -577,8 +643,18 @@ app.get("/api/dashboard", requireAuth, asyncHandler(async (req, res) => {
     Facility.find().populate("categoryId")
   ]);
 
-  const facilityRows = await FacilityBooking.find().sort({ createdAt: -1 }).limit(5).populate("facilityId").populate("userId");
-  const equipmentRows = await EquipmentBooking.find().sort({ createdAt: -1 }).limit(5).populate("equipmentId").populate("userId");
+  const [facilityRows, equipmentRows, lowStockEquipment, facilityPopularity, recentAnnouncements] = await Promise.all([
+    FacilityBooking.find().sort({ createdAt: -1 }).limit(5).populate("facilityId").populate("userId"),
+    EquipmentBooking.find().sort({ createdAt: -1 }).limit(5).populate("equipmentId").populate("userId"),
+    Equipment.find().sort({ name: 1 }),
+    FacilityBooking.aggregate([
+      { $match: { status: "approved" } },
+      { $group: { _id: "$facilityId", total: { $sum: 1 } } },
+      { $sort: { total: -1 } },
+      { $limit: 5 }
+    ]),
+    Announcement.find().sort({ createdAt: -1 }).limit(3)
+  ]);
 
   const recentBookings = [
     ...facilityRows.map((row) => serializeRecentItem("Facility", row.facilityId?.name || "Facility", row.userId?.fullName || "User", row.startDate, row.endDate, row.status)),
@@ -602,6 +678,32 @@ app.get("/api/dashboard", requireAuth, asyncHandler(async (req, res) => {
     return acc;
   }, {});
 
+  const lowStockEquipmentRows = await Promise.all(lowStockEquipment.map(async (item) => {
+    const available = await equipmentAvailableQuantity(item._id, new Date(), new Date());
+    return {
+      id: String(item._id),
+      name: item.name,
+      available,
+      total: item.totalQuantity
+    };
+  }));
+
+  const filteredLowStock = lowStockEquipmentRows
+    .filter((item) => item.available <= Math.max(1, Math.ceil(item.total * 0.3)))
+    .sort((a, b) => a.available - b.available)
+    .slice(0, 4);
+
+  const facilityIds = facilityPopularity.map((item) => item._id).filter(Boolean);
+  const popularFacilities = facilityIds.length
+    ? await Facility.find({ _id: { $in: facilityIds } })
+    : [];
+  const popularFacilityMap = new Map(popularFacilities.map((item) => [String(item._id), item.name]));
+
+  const popularResources = facilityPopularity.map((item) => ({
+    name: popularFacilityMap.get(String(item._id)) || "Facility",
+    bookings: item.total
+  }));
+
   res.json({
     stats: {
       totalFacilities,
@@ -618,7 +720,16 @@ app.get("/api/dashboard", requireAuth, asyncHandler(async (req, res) => {
       authorName: item.authorName,
       createdAt: item.createdAt
     })),
-    distribution: Object.entries(distributionMap).map(([label, value]) => ({ label, value }))
+    distribution: Object.entries(distributionMap).map(([label, value]) => ({ label, value })),
+    insights: {
+      lowStockEquipment: filteredLowStock,
+      popularResources,
+      recentAnnouncements: recentAnnouncements.map((item) => ({
+        id: String(item._id),
+        title: item.title,
+        created_at: item.createdAt
+      }))
+    }
   });
 }));
 
@@ -638,8 +749,8 @@ app.get("/api/facilities/:id/calendar", requireAuth, asyncHandler(async (req, re
     return res.status(404).json({ detail: "Facility not found." });
   }
 
-  const start = parseDate(req.query.start) || new Date();
-  const end = parseDate(req.query.end) || new Date(new Date().setDate(new Date().getDate() + 41));
+  const start = parseDateOnly(req.query.start) || new Date();
+  const end = parseDateOnly(req.query.end) || new Date(new Date().setDate(new Date().getDate() + 41));
 
   const bookings = await FacilityBooking.find({
     facilityId: facility._id,
@@ -658,6 +769,8 @@ app.get("/api/facilities/:id/calendar", requireAuth, asyncHandler(async (req, re
       id: String(booking._id),
       start_date: booking.startDate.toISOString().slice(0, 10),
       end_date: booking.endDate.toISOString().slice(0, 10),
+      start_label: formatDateTime(booking.startDate),
+      end_label: formatDateTime(booking.endDate),
       status: booking.status,
       user_name: booking.userId?.fullName || "User",
       purpose: booking.purpose
@@ -667,7 +780,7 @@ app.get("/api/facilities/:id/calendar", requireAuth, asyncHandler(async (req, re
 
 app.post("/api/facilities/bookings", requireAuth, asyncHandler(async (req, res) => {
   const { facility_id, start_date, end_date, purpose } = req.body;
-  const { start, end } = ensureValidDateRange(start_date, end_date);
+  const { start, end } = ensureValidDateTimeRange(start_date, end_date);
   const facility = await Facility.findById(facility_id);
   if (!facility) {
     return res.status(404).json({ detail: "Facility not found." });
@@ -719,7 +832,7 @@ app.get("/api/equipment", requireAuth, asyncHandler(async (req, res) => {
 
 app.post("/api/equipment/bookings", requireAuth, asyncHandler(async (req, res) => {
   const { equipment_id, quantity, start_date, end_date, purpose } = req.body;
-  const { start, end } = ensureValidDateRange(start_date, end_date);
+  const { start, end } = ensureValidDateTimeRange(start_date, end_date);
   const equipment = await Equipment.findById(equipment_id);
   if (!equipment) {
     return res.status(404).json({ detail: "Equipment not found." });
@@ -797,7 +910,7 @@ app.get("/api/library", requireAuth, asyncHandler(async (req, res) => {
 
 app.post("/api/library/borrowings", requireAuth, asyncHandler(async (req, res) => {
   const { book_id, quantity, start_date, end_date } = req.body;
-  const { start, end } = ensureValidDateRange(start_date, end_date);
+  const { start, end } = ensureValidDateTimeRange(start_date, end_date);
   const book = await Book.findById(book_id);
   if (!book) {
     return res.status(404).json({ detail: "Book not found." });
@@ -854,7 +967,7 @@ app.get("/api/student-services", requireAuth, asyncHandler(async (req, res) => {
 
 app.post("/api/student-services/bookings", requireAuth, asyncHandler(async (req, res) => {
   const { service_item_id, start_date, end_date, details } = req.body;
-  const { start, end } = ensureValidDateRange(start_date, end_date);
+  const { start, end } = ensureValidDateTimeRange(start_date, end_date);
   const item = await StudentServiceItem.findById(service_item_id);
   if (!item) {
     return res.status(404).json({ detail: "Service item not found." });
@@ -958,8 +1071,10 @@ app.get("/api/admin/requests", requireAuth, requireAdmin, asyncHandler(async (re
       id: String(row._id),
       resource_name: row.facilityId?.name || "Facility",
       user_name: row.userId?.fullName || "User",
-      start_date: row.startDate.toISOString().slice(0, 10),
-      end_date: row.endDate.toISOString().slice(0, 10),
+      start_date: row.startDate.toISOString(),
+      end_date: row.endDate.toISOString(),
+      start_label: formatDateTime(row.startDate),
+      end_label: formatDateTime(row.endDate),
       purpose: row.purpose,
       status: row.status,
       admin_note: row.adminNote
@@ -968,8 +1083,10 @@ app.get("/api/admin/requests", requireAuth, requireAdmin, asyncHandler(async (re
       id: String(row._id),
       resource_name: row.equipmentId?.name || "Equipment",
       user_name: row.userId?.fullName || "User",
-      start_date: row.startDate.toISOString().slice(0, 10),
-      end_date: row.endDate.toISOString().slice(0, 10),
+      start_date: row.startDate.toISOString(),
+      end_date: row.endDate.toISOString(),
+      start_label: formatDateTime(row.startDate),
+      end_label: formatDateTime(row.endDate),
       quantity: row.quantity,
       purpose: row.purpose,
       status: row.status,
@@ -979,8 +1096,10 @@ app.get("/api/admin/requests", requireAuth, requireAdmin, asyncHandler(async (re
       id: String(row._id),
       resource_name: row.bookId?.title || "Book",
       user_name: row.userId?.fullName || "User",
-      start_date: row.startDate.toISOString().slice(0, 10),
-      end_date: row.endDate.toISOString().slice(0, 10),
+      start_date: row.startDate.toISOString(),
+      end_date: row.endDate.toISOString(),
+      start_label: formatDateTime(row.startDate),
+      end_label: formatDateTime(row.endDate),
       quantity: row.quantity,
       status: row.status,
       admin_note: row.adminNote
@@ -989,8 +1108,10 @@ app.get("/api/admin/requests", requireAuth, requireAdmin, asyncHandler(async (re
       id: String(row._id),
       resource_name: row.serviceItemId?.name || "Service",
       user_name: row.userId?.fullName || "User",
-      start_date: row.startDate.toISOString().slice(0, 10),
-      end_date: row.endDate.toISOString().slice(0, 10),
+      start_date: row.startDate.toISOString(),
+      end_date: row.endDate.toISOString(),
+      start_label: formatDateTime(row.startDate),
+      end_label: formatDateTime(row.endDate),
       details: row.details,
       status: row.status
     }))
@@ -1020,6 +1141,12 @@ app.post("/api/admin/library-borrowings/:id", requireAuth, requireAdmin, asyncHa
   borrowing.reviewedAt = new Date();
   borrowing.reviewedById = req.user._id;
   await borrowing.save();
+  await createNotification(
+    borrowing.userId,
+    `Library request ${status}`,
+    `Your request for ${status === "approved" ? "borrowing" : "the"} book has been ${status}.`,
+    "approval"
+  );
   res.json({ message: `Library request ${status}.` });
 }));
 
@@ -1051,6 +1178,13 @@ app.post("/api/admin/facility-bookings/:id", requireAuth, requireAdmin, asyncHan
   booking.reviewedAt = new Date();
   booking.reviewedById = req.user._id;
   await booking.save();
+  const facility = await Facility.findById(booking.facilityId);
+  await createNotification(
+    booking.userId,
+    `Facility request ${status}`,
+    `Your request for ${facility?.name || "the facility"} has been ${status}.`,
+    "approval"
+  );
   res.json({ message: `Facility booking ${status}.` });
 }));
 
@@ -1077,6 +1211,13 @@ app.post("/api/admin/equipment-bookings/:id", requireAuth, requireAdmin, asyncHa
   booking.reviewedAt = new Date();
   booking.reviewedById = req.user._id;
   await booking.save();
+  const equipment = await Equipment.findById(booking.equipmentId);
+  await createNotification(
+    booking.userId,
+    `Equipment request ${status}`,
+    `Your request for ${equipment?.name || "the equipment"} has been ${status}.`,
+    "approval"
+  );
   res.json({ message: `Equipment booking ${status}.` });
 }));
 
@@ -1100,6 +1241,13 @@ app.post("/api/admin/service-bookings/:id", requireAuth, requireAdmin, asyncHand
 
   booking.status = status;
   await booking.save();
+  const service = await StudentServiceItem.findById(booking.serviceItemId);
+  await createNotification(
+    booking.userId,
+    `Service request ${status}`,
+    `Your request for ${service?.name || "the service"} has been ${status}.`,
+    "approval"
+  );
   res.json({ message: `Student service booking ${status}.` });
 }));
 
