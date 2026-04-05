@@ -306,7 +306,7 @@ async function createSession(userId) {
   return token;
 }
 
-async function equipmentAvailableQuantity(equipmentId, startDate, endDate, excludeId = null) {
+async function equipmentAvailableQuantity(equipmentId, startDate, endDate, excludeId = null, statuses = ["pending", "approved"]) {
   const equipment = await Equipment.findById(equipmentId);
   if (!equipment) {
     const error = new Error("Equipment not found.");
@@ -316,9 +316,35 @@ async function equipmentAvailableQuantity(equipmentId, startDate, endDate, exclu
 
   const match = {
     equipmentId,
-    status: "approved",
+    status: { $in: statuses },
     ...overlaps(startDate, endDate)
   };
+  if (excludeId) {
+    match._id = { $ne: excludeId };
+  }
+
+  const result = await EquipmentBooking.aggregate([
+    { $match: match },
+    { $group: { _id: null, total: { $sum: "$quantity" } } }
+  ]);
+  const booked = result[0]?.total || 0;
+  return Math.max(equipment.totalQuantity - booked, 0);
+}
+
+async function equipmentOutstandingQuantity(equipmentId, excludeId = null, statuses = ["pending", "approved"]) {
+  const equipment = await Equipment.findById(equipmentId);
+  if (!equipment) {
+    const error = new Error("Equipment not found.");
+    error.status = 404;
+    throw error;
+  }
+
+  const match = {
+    equipmentId,
+    status: { $in: statuses },
+    endDate: { $gte: new Date() }
+  };
+
   if (excludeId) {
     match._id = { $ne: excludeId };
   }
@@ -366,9 +392,11 @@ async function serviceAvailableQuantity(serviceItemId, startDate, endDate, exclu
 
 async function serializeFacility(facility) {
   const category = await FacilityCategory.findById(facility.categoryId);
+  const now = new Date();
   const activeBooking = await FacilityBooking.findOne({
     facilityId: facility._id,
-    status: "approved"
+    status: "approved",
+    ...overlaps(now, now)
   });
   return {
     id: String(facility._id),
@@ -387,7 +415,7 @@ async function serializeEquipment(item) {
     name: item.name,
     category: item.category,
     total_quantity: item.totalQuantity,
-    available_quantity: await equipmentAvailableQuantity(item._id, new Date(), new Date()),
+    available_quantity: await equipmentOutstandingQuantity(item._id),
     description: item.description
   };
 }
