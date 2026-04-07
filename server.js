@@ -707,7 +707,7 @@ app.get("/api/dashboard", requireAuth, asyncHandler(async (req, res) => {
   }, {});
 
   const lowStockEquipmentRows = await Promise.all(lowStockEquipment.map(async (item) => {
-    const available = await equipmentAvailableQuantity(item._id, new Date(), new Date());
+    const available = await equipmentOutstandingQuantity(item._id);
     return {
       id: String(item._id),
       name: item.name,
