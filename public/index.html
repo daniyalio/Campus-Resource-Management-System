@@ -74,6 +74,7 @@
                 <a href="#" class="nav-item active" data-module="dashboard"><i class="fa-solid fa-border-all"></i><span>Dashboard</span></a>
                 <a href="#" class="nav-item" data-module="myRequests"><i class="fa-solid fa-clock-rotate-left"></i><span>My Requests</span></a>
                 <a href="#" class="nav-item admin-only hidden" data-module="adminRequestsModule"><i class="fa-solid fa-clipboard-check"></i><span>Approval Queue</span></a>
+                <a href="#" class="nav-item admin-only super-admin-only hidden" data-module="adminManagement"><i class="fa-solid fa-user-shield"></i><span>Admin Management</span></a>
                 <a href="#" class="nav-item" data-module="facilities"><i class="fa-regular fa-building"></i><span>Facilities</span></a>
                 <a href="#" class="nav-item" data-module="equipment"><i class="fa-solid fa-desktop"></i><span>Equipment</span></a>
                 <a href="#" class="nav-item" data-module="people"><i class="fa-regular fa-user-group"></i><span>People</span></a>
@@ -397,6 +398,51 @@
                         <button class="btn-primary" type="submit">Add Service</button>
                     </form>
                     <div class="card-grid student-grid" id="studentServiceGrid"></div>
+                </section>
+
+                <section class="module admin-only super-admin-only hidden" id="adminManagement">
+                    <div class="section-heading">
+                        <div>
+                            <h1><i class="fa-solid fa-user-shield"></i> Admin Management</h1>
+                            <p>Create new admins and assign exactly which sections and facility subsections they can manage.</p>
+                        </div>
+                    </div>
+                    <div class="queue-grid">
+                        <article class="panel">
+                            <div class="panel-header"><h3>Create Admin</h3></div>
+                            <form class="admin-form" id="adminCreateForm">
+                                <input name="full_name" type="text" placeholder="Admin full name" required>
+                                <input name="email" type="email" placeholder="Admin email" required>
+                                <input name="department" type="text" placeholder="Department" required>
+                                <input name="password" type="password" placeholder="Temporary password" required>
+                                <div class="permission-block">
+                                    <strong>Section Access</strong>
+                                    <div class="permission-grid">
+                                        <label class="permission-check"><input type="checkbox" name="perm_section_facilities" checked> Facilities</label>
+                                        <label class="permission-check"><input type="checkbox" name="perm_section_equipment" checked> Equipment</label>
+                                        <label class="permission-check"><input type="checkbox" name="perm_section_people" checked> People</label>
+                                        <label class="permission-check"><input type="checkbox" name="perm_section_library" checked> Library</label>
+                                        <label class="permission-check"><input type="checkbox" name="perm_section_studentServices" checked> Student Services</label>
+                                    </div>
+                                </div>
+                                <div class="permission-block">
+                                    <strong>Facility Subsection Access</strong>
+                                    <div class="permission-grid">
+                                        <label class="permission-check"><input type="checkbox" name="perm_subsection_classroom" checked> Classroom</label>
+                                        <label class="permission-check"><input type="checkbox" name="perm_subsection_labs" checked> Labs</label>
+                                        <label class="permission-check"><input type="checkbox" name="perm_subsection_hall" checked> Hall</label>
+                                        <label class="permission-check"><input type="checkbox" name="perm_subsection_sports" checked> Sports</label>
+                                        <label class="permission-check"><input type="checkbox" name="perm_subsection_meeting" checked> Meeting</label>
+                                    </div>
+                                </div>
+                                <button class="btn-primary" type="submit">Create Admin</button>
+                            </form>
+                        </article>
+                        <article class="panel">
+                            <div class="panel-header"><h3>Managed Admins</h3></div>
+                            <div class="admin-account-list" id="adminAccountList"></div>
+                        </article>
+                    </div>
                 </section>
 
                 <section class="module" id="settings">

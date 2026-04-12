@@ -13,6 +13,7 @@ const state = {
   services: [],
   announcements: [],
   recentBookings: [],
+  adminAccounts: [],
   activity: {
     facilityBookings: [],
     equipmentBookings: [],
@@ -29,6 +30,23 @@ const state = {
     serviceType: "",
     serviceAvailability: ""
   }
+};
+
+const SECTION_PERMISSION_KEYS = ["facilities", "equipment", "people", "library", "studentServices"];
+const FACILITY_SUBSECTION_KEYS = ["classroom", "labs", "hall", "sports", "meeting"];
+const SECTION_LABELS = {
+  facilities: "Facilities",
+  equipment: "Equipment",
+  people: "People",
+  library: "Library",
+  studentServices: "Student Services"
+};
+const FACILITY_SUBSECTION_LABELS = {
+  classroom: "Classroom",
+  labs: "Labs",
+  hall: "Hall",
+  sports: "Sports",
+  meeting: "Meeting"
 };
 
 const authShell = document.getElementById("authShell");
@@ -129,6 +147,10 @@ document.getElementById("announcementCreateForm").addEventListener("submit", (ev
   await loadDashboard();
   showModule("dashboard");
 }));
+const adminCreateForm = document.getElementById("adminCreateForm");
+if (adminCreateForm) {
+  adminCreateForm.addEventListener("submit", handleAdminCreate);
+}
 
 async function api(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
@@ -206,9 +228,18 @@ function storeSession(data) {
   localStorage.setItem("crmsUser", JSON.stringify(state.user));
 }
 
+function isAdmin() {
+  return ["admin", "super_admin"].includes(state.user?.role);
+}
+
+function isSuperAdmin() {
+  return state.user?.role === "super_admin";
+}
+
 function logout() {
   state.token = "";
   state.user = null;
+  state.adminAccounts = [];
   localStorage.removeItem("crmsToken");
   localStorage.removeItem("crmsUser");
   window.clearInterval(bootApp.notificationsTimer);
@@ -227,8 +258,11 @@ async function bootApp() {
     appShell.classList.remove("hidden");
     hydrateUser();
     await Promise.all([loadDashboard(), loadNotifications(), loadMyActivity(), loadFacilities(), loadEquipment(), loadPeople(), loadLibrary(), loadStudentServices()]);
-    if (state.user.role === "admin") {
+    if (isAdmin()) {
       await loadAdminRequests();
+    }
+    if (isSuperAdmin()) {
+      await loadAdminManagement();
     }
     window.clearInterval(bootApp.notificationsTimer);
     bootApp.notificationsTimer = window.setInterval(() => {
@@ -243,20 +277,29 @@ async function bootApp() {
 function hydrateUser() {
   const initials = getInitials(state.user.full_name);
   document.getElementById("sidebarUserName").textContent = state.user.full_name;
-  document.getElementById("sidebarUserRole").textContent = state.user.role === "admin" ? "Administrator" : "Student/Staff";
+  document.getElementById("sidebarUserRole").textContent = isSuperAdmin() ? "Super Admin" : isAdmin() ? "Administrator" : "Student/Staff";
   document.getElementById("sidebarAvatar").textContent = initials;
   document.getElementById("settingsAvatar").textContent = initials;
   document.getElementById("settingsName").value = state.user.full_name;
   document.getElementById("settingsEmail").value = state.user.email;
   document.getElementById("settingsDepartment").value = state.user.department;
-  document.getElementById("settingsRole").value = state.user.role.toUpperCase();
+  document.getElementById("settingsRole").value = state.user.role === "super_admin" ? "SUPER ADMIN" : state.user.role.toUpperCase();
 
   document.querySelectorAll(".admin-only").forEach((node) => {
-    node.classList.toggle("hidden", state.user.role !== "admin");
+    node.classList.toggle("hidden", !isAdmin());
+  });
+  document.querySelectorAll(".super-admin-only").forEach((node) => {
+    node.classList.toggle("hidden", !isSuperAdmin());
   });
 }
 
 function showModule(moduleId) {
+  if (moduleId === "adminRequestsModule" && !isAdmin()) {
+    moduleId = "dashboard";
+  }
+  if (moduleId === "adminManagement" && !isSuperAdmin()) {
+    moduleId = "dashboard";
+  }
   state.currentModule = moduleId;
   document.querySelectorAll(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.module === moduleId));
   document.querySelectorAll(".module").forEach((module) => module.classList.toggle("active", module.id === moduleId));
@@ -277,6 +320,7 @@ function renderCurrentModule() {
   if (state.currentModule === "people") renderPeople();
   if (state.currentModule === "library") renderLibrary();
   if (state.currentModule === "students") renderStudentServices();
+  if (state.currentModule === "adminManagement") renderAdminManagement();
 }
 
 async function loadDashboard() {
@@ -418,7 +462,7 @@ function renderAnnouncements() {
   const target = document.getElementById("announcements");
   target.innerHTML = state.announcements.length ? state.announcements.map((item) => `
     <article class="announcement-item">
-      ${state.user?.role === "admin" ? `<button class="delete-btn" type="button" onclick="deleteResource('/api/admin/announcements/${item.id}', loadDashboard, 'announcement')"><i class="fa-solid fa-trash"></i></button>` : ""}
+      ${isAdmin() ? `<button class="delete-btn" type="button" onclick="deleteResource('/api/admin/announcements/${item.id}', loadDashboard, 'announcement')"><i class="fa-solid fa-trash"></i></button>` : ""}
       <strong>${item.title}</strong>
       <p>${item.body}</p>
       <span class="announcement-meta">By ${item.authorName || "Admin"} · ${formatRelativeDate(item.createdAt)}</span>
@@ -502,7 +546,7 @@ function renderFacilities() {
 
   document.getElementById("facilityGrid").innerHTML = items.length ? items.map((item) => `
     <article class="facility-card">
-      ${state.user?.role === "admin" ? `<button class="delete-btn" type="button" onclick="deleteResource('/api/admin/facilities/${item.id}', loadFacilities, 'facility')"><i class="fa-solid fa-trash"></i></button>` : ""}
+      ${isAdmin() ? `<button class="delete-btn" type="button" onclick="deleteResource('/api/admin/facilities/${item.id}', loadFacilities, 'facility')"><i class="fa-solid fa-trash"></i></button>` : ""}
       <div class="facility-head">
         <div class="facility-copy">
           <h3 class="facility-title">${item.name}</h3>
@@ -519,7 +563,7 @@ function renderFacilities() {
         <button class="mini-action" type="button" onclick="openFacilityCalendar('${escapeText(item.id)}', '${escapeText(item.name)}')">View Calendar</button>
         <button class="mini-action" type="button" onclick="openFacilityBooking('${escapeText(item.id)}', '${escapeText(item.name)}')">Book Space</button>
       </div>
-      ${state.user?.role === "admin" ? `<button class="btn-outline" type="button" onclick="openEditFacility('${escapeText(item.id)}')">Edit Facility</button>` : ""}
+      ${isAdmin() ? `<button class="btn-outline" type="button" onclick="openEditFacility('${escapeText(item.id)}')">Edit Facility</button>` : ""}
     </article>
   `).join("") : `<p class="empty-state">No facilities matched your search.</p>`;
 }
@@ -547,7 +591,7 @@ function renderEquipment() {
   }
   document.getElementById("equipmentGrid").innerHTML = items.length ? items.map((item) => `
     <article class="equipment-card">
-      ${state.user?.role === "admin" ? `<button class="delete-btn" type="button" onclick="deleteResource('/api/admin/equipment/${item.id}', loadEquipment, 'equipment')"><i class="fa-solid fa-trash"></i></button>` : ""}
+      ${isAdmin() ? `<button class="delete-btn" type="button" onclick="deleteResource('/api/admin/equipment/${item.id}', loadEquipment, 'equipment')"><i class="fa-solid fa-trash"></i></button>` : ""}
       <div class="equipment-head">
         <div class="equipment-icon"><i class="fa-solid fa-cube"></i></div>
       </div>
@@ -559,7 +603,7 @@ function renderEquipment() {
         <div class="stock-box"><strong>${item.total_quantity}</strong><span>Total</span></div>
       </div>
       <button class="btn-primary" type="button" onclick="openEquipmentBooking('${escapeText(item.id)}', '${escapeText(item.name)}')">Borrow</button>
-      ${state.user?.role === "admin" ? `<button class="btn-outline" type="button" onclick="openEditEquipment('${escapeText(item.id)}')">Edit Equipment</button>` : ""}
+      ${isAdmin() ? `<button class="btn-outline" type="button" onclick="openEditEquipment('${escapeText(item.id)}')">Edit Equipment</button>` : ""}
     </article>
   `).join("") : `<p class="empty-state">No equipment matched your search.</p>`;
 }
@@ -581,7 +625,7 @@ function renderPeople() {
   }
   document.getElementById("peopleList").innerHTML = items.length ? items.map((item) => `
     <article class="person-card">
-      ${state.user?.role === "admin" ? `<button class="delete-btn" type="button" onclick="deleteResource('/api/admin/people/${item.id}', loadPeople, 'person')"><i class="fa-solid fa-trash"></i></button>` : ""}
+      ${isAdmin() ? `<button class="delete-btn" type="button" onclick="deleteResource('/api/admin/people/${item.id}', loadPeople, 'person')"><i class="fa-solid fa-trash"></i></button>` : ""}
       <div class="person-top">
         <div class="person-avatar">${getInitials(item.name)}</div>
         <div>
@@ -595,7 +639,7 @@ function renderPeople() {
         <div><i class="fa-solid fa-phone"></i><span>${item.phone}</span></div>
         <div><i class="fa-solid fa-location-dot"></i><span>${item.office}</span></div>
       </div>
-      ${state.user?.role === "admin" ? `<button class="btn-outline" type="button" onclick="openEditPerson('${escapeText(item.id)}')">Edit Contact</button>` : ""}
+      ${isAdmin() ? `<button class="btn-outline" type="button" onclick="openEditPerson('${escapeText(item.id)}')">Edit Contact</button>` : ""}
     </article>
   `).join("") : `<p class="empty-state">No directory entries matched your search.</p>`;
 }
@@ -616,13 +660,13 @@ function renderLibrary() {
   }
   document.getElementById("libraryGrid").innerHTML = items.length ? items.map((item) => `
     <article class="book-card">
-      ${state.user?.role === "admin" ? `<button class="delete-btn" type="button" onclick="deleteResource('/api/admin/books/${item.id}', loadLibrary, 'book')"><i class="fa-solid fa-trash"></i></button>` : ""}
+      ${isAdmin() ? `<button class="delete-btn" type="button" onclick="deleteResource('/api/admin/books/${item.id}', loadLibrary, 'book')"><i class="fa-solid fa-trash"></i></button>` : ""}
       <span class="library-badge">${item.available_quantity} left</span>
       <div class="book-cover"><i class="fa-solid fa-book-open"></i></div>
       <h3 class="book-title">${item.title}</h3>
       <p class="book-author">${item.author}</p>
       <button class="btn-primary" type="button" onclick="openBookBorrow('${escapeText(item.id)}', '${escapeText(item.title)}')">Request Book</button>
-      ${state.user?.role === "admin" ? `<button class="btn-outline" type="button" onclick="openEditBook('${escapeText(item.id)}')">Edit Book</button>` : ""}
+      ${isAdmin() ? `<button class="btn-outline" type="button" onclick="openEditBook('${escapeText(item.id)}')">Edit Book</button>` : ""}
     </article>
   `).join("") : `<p class="empty-state">No books matched your search.</p>`;
 }
@@ -653,7 +697,7 @@ function renderStudentServices() {
   }
   document.getElementById("studentServiceGrid").innerHTML = items.length ? items.map((item) => `
     <article class="student-card">
-      ${state.user?.role === "admin" ? `<button class="delete-btn" type="button" onclick="deleteResource('/api/admin/student-services/${item.id}', loadStudentServices, 'service')"><i class="fa-solid fa-trash"></i></button>` : ""}
+      ${isAdmin() ? `<button class="delete-btn" type="button" onclick="deleteResource('/api/admin/student-services/${item.id}', loadStudentServices, 'service')"><i class="fa-solid fa-trash"></i></button>` : ""}
       <div class="student-head">
         <div class="student-icon"><i class="fa-solid fa-bed"></i></div>
       </div>
@@ -667,13 +711,13 @@ function renderStudentServices() {
         <div class="student-metric"><strong>${getServicePrice(item)}</strong><span>Price / Night</span></div>
       </div>
       <button class="btn-primary" type="button" onclick="openServiceBooking('${escapeText(item.id)}', '${escapeText(item.name)}')">Reserve Room</button>
-      ${state.user?.role === "admin" ? `<button class="btn-outline" type="button" onclick="openEditService('${escapeText(item.id)}')">Edit Service</button>` : ""}
+      ${isAdmin() ? `<button class="btn-outline" type="button" onclick="openEditService('${escapeText(item.id)}')">Edit Service</button>` : ""}
     </article>
   `).join("") : `<p class="empty-state">No accommodation services matched your search.</p>`;
 }
 
 async function loadAdminRequests() {
-  if (state.user?.role !== "admin") return;
+  if (!isAdmin()) return;
   const data = await api("/api/admin/requests");
   renderApprovalQueue("facilityRequests", data.facilityRequests, "facility-bookings");
   renderApprovalQueue("equipmentRequests", data.equipmentRequests, "equipment-bookings");
@@ -1057,6 +1101,88 @@ function formatDateRangeLabel(item) {
   return "-";
 }
 
+function collectPermissionPayload(root) {
+  return {
+    sections: Object.fromEntries(SECTION_PERMISSION_KEYS.map((key) => [key, Boolean(root.querySelector('[name="perm_section_' + key + '"]')?.checked)])),
+    facilitySubsections: Object.fromEntries(FACILITY_SUBSECTION_KEYS.map((key) => [key, Boolean(root.querySelector('[name="perm_subsection_' + key + '"]')?.checked)]))
+  };
+}
+
+function renderPermissionSummary(permissions) {
+  const sections = SECTION_PERMISSION_KEYS.filter((key) => permissions?.sections?.[key]).map((key) => SECTION_LABELS[key]).join(', ') || 'No sections assigned';
+  const subsections = FACILITY_SUBSECTION_KEYS.filter((key) => permissions?.facilitySubsections?.[key]).map((key) => FACILITY_SUBSECTION_LABELS[key]).join(', ') || 'No facility subsections assigned';
+  return '<div class="permission-summary"><span><strong>Sections:</strong> ' + sections + '</span><span><strong>Facility subsections:</strong> ' + subsections + '</span></div>';
+}
+
+async function loadAdminManagement() {
+  if (!isSuperAdmin()) return;
+  const data = await api('/api/super-admin/admins');
+  state.adminAccounts = data.items || [];
+  if (state.currentModule === 'adminManagement') renderAdminManagement();
+}
+
+function renderAdminManagement() {
+  const target = document.getElementById('adminAccountList');
+  if (!target) return;
+  const items = applySearch(state.adminAccounts, (item) => [item.full_name, item.email, item.department].join(' '));
+  target.innerHTML = items.length ? items.map((item) => (
+    '<article class="queue-item admin-account-card">' +
+    '<strong>' + item.full_name + '</strong>' +
+    '<span class="queue-meta">' + item.email + '</span>' +
+    '<span class="queue-meta">' + (item.department || 'General') + '</span>' +
+    '<span class="status-chip approved">ADMIN</span>' +
+    renderPermissionSummary(item.permissions) +
+    '<div class="queue-actions"><button class="action-btn approve" type="button" onclick="openAdminEditor(\'' + escapeText(item.id) + '\')">Edit Access</button></div>' +
+    '</article>'
+  )).join('') : '<p class="empty-state">No managed admins yet.</p>';
+}
+
+async function handleAdminCreate(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const payload = Object.fromEntries(new FormData(form).entries());
+  payload.permissions = collectPermissionPayload(form);
+  try {
+    const data = await api('/api/super-admin/admins', { method: 'POST', body: JSON.stringify(payload) });
+    form.reset();
+    form.querySelectorAll('input[type="checkbox"]').forEach((box) => { box.checked = true; });
+    showToast(data.message);
+    await loadAdminManagement();
+  } catch (error) {
+    showToast(error.message, true);
+  }
+}
+
+function openAdminEditor(id) {
+  const item = state.adminAccounts.find((entry) => entry.id === id);
+  if (!item) return;
+  modalTitle.textContent = 'Edit ' + item.full_name;
+  modalForm.innerHTML =
+    '<input name="full_name" type="text" value="' + item.full_name + '" placeholder="Admin full name" required>' +
+    '<input name="email" type="email" value="' + item.email + '" placeholder="Admin email" required>' +
+    '<input name="department" type="text" value="' + (item.department || '') + '" placeholder="Department" required>' +
+    '<input name="password" type="password" placeholder="Leave blank to keep current password">' +
+    '<div class="permission-block"><strong>Section Access</strong><div class="permission-grid">' + SECTION_PERMISSION_KEYS.map((key) => '<label class="permission-check"><input type="checkbox" name="perm_section_' + key + '" ' + (item.permissions?.sections?.[key] ? 'checked' : '') + '> ' + SECTION_LABELS[key] + '</label>').join('') + '</div></div>' +
+    '<div class="permission-block"><strong>Facility Subsection Access</strong><div class="permission-grid">' + FACILITY_SUBSECTION_KEYS.map((key) => '<label class="permission-check"><input type="checkbox" name="perm_subsection_' + key + '" ' + (item.permissions?.facilitySubsections?.[key] ? 'checked' : '') + '> ' + FACILITY_SUBSECTION_LABELS[key] + '</label>').join('') + '</div></div>' +
+    '<div class="modal-actions"><button class="btn-outline" type="button" id="cancelModalBtn">Cancel</button><button class="modal-submit" type="submit">Save Access</button></div>';
+  modalForm.onsubmit = async (event) => {
+    event.preventDefault();
+    const payload = Object.fromEntries(new FormData(modalForm).entries());
+    payload.permissions = collectPermissionPayload(modalForm);
+    try {
+      const data = await api('/api/super-admin/admins/' + id, { method: 'PUT', body: JSON.stringify(payload) });
+      closeModal();
+      showToast(data.message);
+      await loadAdminManagement();
+      await loadAdminRequests().catch(() => {});
+    } catch (error) {
+      showToast(error.message, true);
+    }
+  };
+  modalForm.querySelector('#cancelModalBtn').addEventListener('click', closeModal);
+  actionModal.classList.remove('hidden');
+}
+
 function escapeText(value) {
   return String(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 }
@@ -1077,6 +1203,7 @@ window.openEditEquipment = openEditEquipment;
 window.openEditPerson = openEditPerson;
 window.openEditBook = openEditBook;
 window.openEditService = openEditService;
+window.openAdminEditor = openAdminEditor;
 window.reviewRequest = reviewRequest;
 window.setFacilityCategory = setFacilityCategory;
 window.deleteResource = deleteResource;

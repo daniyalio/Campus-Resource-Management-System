@@ -15,13 +15,30 @@ app.use(express.static(path.join(__dirname, "public")));
 
 const { Schema } = mongoose;
 
+const SECTION_PERMISSION_KEYS = ["facilities", "equipment", "people", "library", "studentServices"];
+const FACILITY_SUBSECTION_KEYS = ["classroom", "labs", "hall", "sports", "meeting"];
+const EMPTY_PERMISSIONS = {
+  sections: { facilities: false, equipment: false, people: false, library: false, studentServices: false },
+  facilitySubsections: { classroom: false, labs: false, hall: false, sports: false, meeting: false }
+};
+const DEFAULT_ADMIN_PERMISSIONS = {
+  sections: { facilities: true, equipment: true, people: true, library: true, studentServices: true },
+  facilitySubsections: { classroom: true, labs: true, hall: true, sports: true, meeting: true }
+};
+const SUPER_ADMIN_PERMISSIONS = DEFAULT_ADMIN_PERMISSIONS;
+
+function clonePermissions(template) {
+  return JSON.parse(JSON.stringify(template));
+}
+
 const userSchema = new Schema(
   {
     fullName: { type: String, required: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     passwordHash: { type: String, required: true },
-    role: { type: String, enum: ["admin", "user"], default: "user" },
-    department: { type: String, default: "General" }
+    role: { type: String, enum: ["super_admin", "admin", "user"], default: "user" },
+    department: { type: String, default: "General" },
+    permissions: { type: Schema.Types.Mixed, default: () => clonePermissions(EMPTY_PERMISSIONS) }
   },
   { timestamps: true }
 );
@@ -187,6 +204,95 @@ const StudentServiceBooking = mongoose.model("StudentServiceBooking", studentSer
 const Announcement = mongoose.model("Announcement", announcementSchema);
 const Notification = mongoose.model("Notification", notificationSchema);
 
+function normalizePermissions(input = {}, fallback = EMPTY_PERMISSIONS) {
+  const normalized = clonePermissions(fallback || EMPTY_PERMISSIONS);
+  const source = input || {};
+  SECTION_PERMISSION_KEYS.forEach((key) => {
+    if (Object.prototype.hasOwnProperty.call(source.sections || {}, key)) normalized.sections[key] = Boolean(source.sections[key]);
+  });
+  FACILITY_SUBSECTION_KEYS.forEach((key) => {
+    if (Object.prototype.hasOwnProperty.call(source.facilitySubsections || {}, key)) normalized.facilitySubsections[key] = Boolean(source.facilitySubsections[key]);
+  });
+  return normalized;
+}
+
+function isAdminUser(user) {
+  return ["admin", "super_admin"].includes(user?.role);
+}
+
+function isSuperAdminUser(user) {
+  return user?.role === "super_admin";
+}
+
+function getEffectivePermissions(user) {
+  if (isSuperAdminUser(user)) return clonePermissions(SUPER_ADMIN_PERMISSIONS);
+  if (user?.role === "admin") return normalizePermissions(user.permissions, DEFAULT_ADMIN_PERMISSIONS);
+  return normalizePermissions(user?.permissions, EMPTY_PERMISSIONS);
+}
+
+function canManageSection(user, sectionKey) {
+  return isSuperAdminUser(user) || (user?.role === "admin" && Boolean(getEffectivePermissions(user).sections?.[sectionKey]));
+}
+
+function canManageFacilitySubsection(user, subsectionKey) {
+  return isSuperAdminUser(user) || (user?.role === "admin" && Boolean(getEffectivePermissions(user).facilitySubsections?.[subsectionKey]));
+}
+
+function mapFacilityCategoryToSubsection(categoryName = "") {
+  const value = String(categoryName).trim().toLowerCase();
+  if (!value) return "";
+  if (value.includes("class")) return "classroom";
+  if (value.includes("lab")) return "labs";
+  if (value.includes("sport")) return "sports";
+  if (value.includes("meeting") || value.includes("office")) return "meeting";
+  if (value.includes("hall") || value.includes("auditor")) return "hall";
+  return "";
+}
+
+function forbiddenError(message) {
+  const error = new Error(message);
+  error.status = 403;
+  return error;
+}
+
+function ensureSectionAccess(user, sectionKey, label) {
+  if (!canManageSection(user, sectionKey)) throw forbiddenError(label + " access is not assigned to this admin.");
+}
+
+function ensureFacilitySubsectionAccess(user, subsectionKey) {
+  if (subsectionKey && !canManageFacilitySubsection(user, subsectionKey)) throw forbiddenError("Facility subsection access for " + subsectionKey + " is not assigned to this admin.");
+}
+
+async function ensureFacilityCategoryAccess(user, categoryName) {
+  ensureSectionAccess(user, "facilities", "Facilities");
+  ensureFacilitySubsectionAccess(user, mapFacilityCategoryToSubsection(categoryName));
+}
+
+async function ensureFacilityAccessById(user, facilityId) {
+  ensureSectionAccess(user, "facilities", "Facilities");
+  const facility = await Facility.findById(facilityId).populate("categoryId");
+  if (!facility) {
+    const error = new Error("Facility not found.");
+    error.status = 404;
+    throw error;
+  }
+  ensureFacilitySubsectionAccess(user, mapFacilityCategoryToSubsection(facility.categoryId?.name));
+  return facility;
+}
+
+function filterFacilityItemsForAdmin(items, user) {
+  if (!isAdminUser(user) || isSuperAdminUser(user)) return items;
+  if (!canManageSection(user, "facilities")) return [];
+  return items.filter((item) => {
+    const subsection = item.subsection || mapFacilityCategoryToSubsection(item.category);
+    return !subsection || canManageFacilitySubsection(user, subsection);
+  });
+}
+
+function serializePermissions(user) {
+  return getEffectivePermissions(user);
+}
+
 function asyncHandler(fn) {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 }
@@ -233,7 +339,8 @@ function serializeUser(user) {
     full_name: user.fullName,
     email: user.email,
     role: user.role,
-    department: user.department
+    department: user.department,
+    permissions: serializePermissions(user)
   };
 }
 
@@ -290,8 +397,15 @@ async function requireAuth(req, res, next) {
 }
 
 function requireAdmin(req, res, next) {
-  if (req.user.role !== "admin") {
+  if (!isAdminUser(req.user)) {
     return res.status(403).json({ detail: "Admin access required." });
+  }
+  next();
+}
+
+function requireSuperAdmin(req, res, next) {
+  if (!isSuperAdminUser(req.user)) {
+    return res.status(403).json({ detail: "Super admin access required." });
   }
   next();
 }
@@ -402,6 +516,7 @@ async function serializeFacility(facility) {
     id: String(facility._id),
     name: facility.name,
     category: category?.name || "General",
+    subsection: mapFacilityCategoryToSubsection(category?.name || ""),
     capacity: facility.capacity,
     location: facility.location,
     description: facility.description,
@@ -464,8 +579,23 @@ async function seedDatabase() {
       await FacilityCategory.findByIdAndDelete(auditoriumCategory._id);
     }
 
-    await User.updateOne({ email: "admin@campus.local" }, { $set: { email: "admin@campus.edu" } });
+    await User.updateOne(
+      { email: "admin@campus.local" },
+      { $set: { email: "admin@campus.edu", role: "super_admin", permissions: clonePermissions(SUPER_ADMIN_PERMISSIONS) } }
+    );
+    await User.updateOne(
+      { email: "admin@campus.edu" },
+      { $set: { role: "super_admin", permissions: clonePermissions(SUPER_ADMIN_PERMISSIONS) } }
+    );
     await User.updateOne({ email: "student@campus.local" }, { $set: { email: "student@campus.edu" } });
+
+    const privilegedUsers = await User.find({ role: { $in: ["admin", "super_admin"] } });
+    for (const user of privilegedUsers) {
+      user.permissions = isSuperAdminUser(user)
+        ? clonePermissions(SUPER_ADMIN_PERMISSIONS)
+        : normalizePermissions(user.permissions, DEFAULT_ADMIN_PERMISSIONS);
+      await user.save();
+    }
     if ((await Announcement.countDocuments()) === 0) {
       await Announcement.create([
         {
@@ -487,7 +617,14 @@ async function seedDatabase() {
   const userPasswordHash = await bcrypt.hash("user123", 10);
 
   await User.create([
-    { fullName: "Campus Admin", email: "admin@campus.edu", passwordHash: adminPasswordHash, role: "admin", department: "Administration" },
+    {
+      fullName: "Campus Admin",
+      email: "admin@campus.edu",
+      passwordHash: adminPasswordHash,
+      role: "super_admin",
+      department: "Administration",
+      permissions: clonePermissions(SUPER_ADMIN_PERMISSIONS)
+    },
     { fullName: "Student User", email: "student@campus.edu", passwordHash: userPasswordHash, role: "user", department: "Computer Science" }
   ]);
 
@@ -582,14 +719,22 @@ app.post("/api/auth/register", asyncHandler(async (req, res) => {
 app.post("/api/auth/login", asyncHandler(async (req, res) => {
   const { email, password, role } = req.body;
   const normalizedEmail = String(email || "").trim().toLowerCase();
-  const user = await User.findOne({ email: normalizedEmail, role });
+  const user = await User.findOne({ email: normalizedEmail });
+  const invalid = () => res.status(401).json({ detail: "Invalid email, password, or role." });
+
   if (!user) {
-    return res.status(401).json({ detail: "Invalid email, password, or role." });
+    return invalid();
+  }
+  if (role === "admin" && !isAdminUser(user)) {
+    return invalid();
+  }
+  if (role === "user" && user.role !== "user") {
+    return invalid();
   }
 
   const matches = await bcrypt.compare(password || "", user.passwordHash);
   if (!matches) {
-    return res.status(401).json({ detail: "Invalid email, password, or role." });
+    return invalid();
   }
 
   const token = await createSession(user._id);
@@ -690,7 +835,7 @@ app.get("/api/dashboard", requireAuth, asyncHandler(async (req, res) => {
   ].slice(0, 6);
 
   let pendingRequests = 0;
-  if (req.user.role === "admin") {
+  if (isAdminUser(req.user)) {
     const [pendingFacilities, pendingEquipment, pendingLibrary, pendingServices] = await Promise.all([
       FacilityBooking.countDocuments({ status: "pending" }),
       EquipmentBooking.countDocuments({ status: "pending" }),
@@ -767,8 +912,10 @@ app.get("/api/facilities", requireAuth, asyncHandler(async (req, res) => {
     Facility.find().sort({ name: 1 })
   ]);
 
-  const items = await Promise.all(facilities.map((facility) => serializeFacility(facility)));
-  res.json({ categories: categories.map((item) => item.name), items });
+  let items = await Promise.all(facilities.map((facility) => serializeFacility(facility)));
+  items = filterFacilityItemsForAdmin(items, req.user);
+  const visibleCategories = [...new Set(items.map((item) => item.category))];
+  res.json({ categories: categories.map((item) => item.name).filter((name) => visibleCategories.includes(name)), items });
 }));
 
 app.get("/api/facilities/:id/calendar", requireAuth, asyncHandler(async (req, res) => {
@@ -827,6 +974,7 @@ app.post("/api/facilities/bookings", requireAuth, asyncHandler(async (req, res) 
 
 app.post("/api/admin/facilities", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
   const { name, category, capacity, location, description } = req.body;
+  await ensureFacilityCategoryAccess(req.user, category);
   let categoryDoc = await FacilityCategory.findOne({ name: new RegExp(`^${String(category).trim()}$`, "i") });
   if (!categoryDoc) {
     categoryDoc = await FacilityCategory.create({ name: category.trim(), icon: "fa-building" });
@@ -838,6 +986,8 @@ app.post("/api/admin/facilities", requireAuth, requireAdmin, asyncHandler(async 
 
 app.put("/api/admin/facilities/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
   const { name, category, capacity, location, description } = req.body;
+  await ensureFacilityAccessById(req.user, req.params.id);
+  await ensureFacilityCategoryAccess(req.user, category);
   let categoryDoc = await FacilityCategory.findOne({ name: new RegExp(`^${String(category).trim()}$`, "i") });
   if (!categoryDoc) {
     categoryDoc = await FacilityCategory.create({ name: category.trim(), icon: "fa-building" });
@@ -888,12 +1038,14 @@ app.post("/api/equipment/bookings", requireAuth, asyncHandler(async (req, res) =
 }));
 
 app.post("/api/admin/equipment", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  ensureSectionAccess(req.user, "equipment", "Equipment");
   const { name, category, total_quantity, description } = req.body;
   await Equipment.create({ name, category, totalQuantity: Number(total_quantity), description: description || "" });
   res.json({ message: "Equipment added successfully." });
 }));
 
 app.put("/api/admin/equipment/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  ensureSectionAccess(req.user, "equipment", "Equipment");
   const { name, category, total_quantity, description } = req.body;
   await Equipment.findByIdAndUpdate(req.params.id, {
     name,
@@ -920,12 +1072,14 @@ app.get("/api/people", requireAuth, asyncHandler(async (req, res) => {
 }));
 
 app.post("/api/admin/people", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  ensureSectionAccess(req.user, "people", "People");
   const { name, title, department, email, phone, office } = req.body;
   await Person.create({ name, title, department, email, phone, office });
   res.json({ message: "Staff contact added successfully." });
 }));
 
 app.put("/api/admin/people/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  ensureSectionAccess(req.user, "people", "People");
   const { name, title, department, email, phone, office } = req.body;
   await Person.findByIdAndUpdate(req.params.id, { name, title, department, email, phone, office });
   res.json({ message: "Staff contact updated successfully." });
@@ -962,12 +1116,14 @@ app.post("/api/library/borrowings", requireAuth, asyncHandler(async (req, res) =
 }));
 
 app.post("/api/admin/books", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  ensureSectionAccess(req.user, "library", "Library");
   const { title, author, isbn, total_quantity, description } = req.body;
   await Book.create({ title, author, isbn, totalQuantity: Number(total_quantity), description: description || "" });
   res.json({ message: "Book added successfully." });
 }));
 
 app.put("/api/admin/books/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  ensureSectionAccess(req.user, "library", "Library");
   const { title, author, isbn, total_quantity, description } = req.body;
   await Book.findByIdAndUpdate(req.params.id, {
     title,
@@ -1018,12 +1174,14 @@ app.post("/api/student-services/bookings", requireAuth, asyncHandler(async (req,
 }));
 
 app.post("/api/admin/student-services", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  ensureSectionAccess(req.user, "studentServices", "Student services");
   const { name, service_type, capacity, description } = req.body;
   await StudentServiceItem.create({ name, serviceType: service_type, capacity: Number(capacity), description: description || "" });
   res.json({ message: "Student service item added successfully." });
 }));
 
 app.put("/api/admin/student-services/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  ensureSectionAccess(req.user, "studentServices", "Student services");
   const { name, service_type, capacity, description } = req.body;
   await StudentServiceItem.findByIdAndUpdate(req.params.id, {
     name,
@@ -1050,6 +1208,7 @@ app.delete("/api/admin/announcements/:id", requireAuth, requireAdmin, asyncHandl
 }));
 
 app.delete("/api/admin/facilities/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  await ensureFacilityAccessById(req.user, req.params.id);
   await Promise.all([
     Facility.findByIdAndDelete(req.params.id),
     FacilityBooking.deleteMany({ facilityId: req.params.id })
@@ -1058,6 +1217,7 @@ app.delete("/api/admin/facilities/:id", requireAuth, requireAdmin, asyncHandler(
 }));
 
 app.delete("/api/admin/equipment/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  ensureSectionAccess(req.user, "equipment", "Equipment");
   await Promise.all([
     Equipment.findByIdAndDelete(req.params.id),
     EquipmentBooking.deleteMany({ equipmentId: req.params.id })
@@ -1066,11 +1226,13 @@ app.delete("/api/admin/equipment/:id", requireAuth, requireAdmin, asyncHandler(a
 }));
 
 app.delete("/api/admin/people/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  ensureSectionAccess(req.user, "people", "People");
   await Person.findByIdAndDelete(req.params.id);
   res.json({ message: "Directory entry removed successfully." });
 }));
 
 app.delete("/api/admin/books/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  ensureSectionAccess(req.user, "library", "Library");
   await Promise.all([
     Book.findByIdAndDelete(req.params.id),
     BookBorrowing.deleteMany({ bookId: req.params.id })
@@ -1079,6 +1241,7 @@ app.delete("/api/admin/books/:id", requireAuth, requireAdmin, asyncHandler(async
 }));
 
 app.delete("/api/admin/student-services/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  ensureSectionAccess(req.user, "studentServices", "Student services");
   await Promise.all([
     StudentServiceItem.findByIdAndDelete(req.params.id),
     StudentServiceBooking.deleteMany({ serviceItemId: req.params.id })
@@ -1088,14 +1251,24 @@ app.delete("/api/admin/student-services/:id", requireAuth, requireAdmin, asyncHa
 
 app.get("/api/admin/requests", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
   const [facilityRequests, equipmentRequests, libraryRequests, serviceRequests] = await Promise.all([
-    FacilityBooking.find().sort({ createdAt: -1 }).populate("facilityId").populate("userId"),
+    FacilityBooking.find().sort({ createdAt: -1 }).populate({ path: "facilityId", populate: { path: "categoryId" } }).populate("userId"),
     EquipmentBooking.find().sort({ createdAt: -1 }).populate("equipmentId").populate("userId"),
     BookBorrowing.find().sort({ createdAt: -1 }).populate("bookId").populate("userId"),
     StudentServiceBooking.find().sort({ createdAt: -1 }).populate("serviceItemId").populate("userId")
   ]);
 
+  const visibleFacilityRequests = facilityRequests.filter((row) => {
+    if (isSuperAdminUser(req.user)) return true;
+    if (!canManageSection(req.user, "facilities")) return false;
+    const subsection = mapFacilityCategoryToSubsection(row.facilityId?.categoryId?.name || "");
+    return !subsection || canManageFacilitySubsection(req.user, subsection);
+  });
+  const visibleEquipmentRequests = isSuperAdminUser(req.user) || canManageSection(req.user, "equipment") ? equipmentRequests : [];
+  const visibleLibraryRequests = isSuperAdminUser(req.user) || canManageSection(req.user, "library") ? libraryRequests : [];
+  const visibleServiceRequests = isSuperAdminUser(req.user) || canManageSection(req.user, "studentServices") ? serviceRequests : [];
+
   res.json({
-    facilityRequests: facilityRequests.map((row) => ({
+    facilityRequests: visibleFacilityRequests.map((row) => ({
       id: String(row._id),
       resource_name: row.facilityId?.name || "Facility",
       user_name: row.userId?.fullName || "User",
@@ -1107,7 +1280,7 @@ app.get("/api/admin/requests", requireAuth, requireAdmin, asyncHandler(async (re
       status: row.status,
       admin_note: row.adminNote
     })),
-    equipmentRequests: equipmentRequests.map((row) => ({
+    equipmentRequests: visibleEquipmentRequests.map((row) => ({
       id: String(row._id),
       resource_name: row.equipmentId?.name || "Equipment",
       user_name: row.userId?.fullName || "User",
@@ -1120,7 +1293,7 @@ app.get("/api/admin/requests", requireAuth, requireAdmin, asyncHandler(async (re
       status: row.status,
       admin_note: row.adminNote
     })),
-    libraryRequests: libraryRequests.map((row) => ({
+    libraryRequests: visibleLibraryRequests.map((row) => ({
       id: String(row._id),
       resource_name: row.bookId?.title || "Book",
       user_name: row.userId?.fullName || "User",
@@ -1132,7 +1305,7 @@ app.get("/api/admin/requests", requireAuth, requireAdmin, asyncHandler(async (re
       status: row.status,
       admin_note: row.adminNote
     })),
-    serviceRequests: serviceRequests.map((row) => ({
+    serviceRequests: visibleServiceRequests.map((row) => ({
       id: String(row._id),
       resource_name: row.serviceItemId?.name || "Service",
       user_name: row.userId?.fullName || "User",
@@ -1147,6 +1320,7 @@ app.get("/api/admin/requests", requireAuth, requireAdmin, asyncHandler(async (re
 }));
 
 app.post("/api/admin/library-borrowings/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  ensureSectionAccess(req.user, "library", "Library");
   const { status, admin_note } = req.body;
   const borrowing = await BookBorrowing.findById(req.params.id);
   if (!borrowing) {
@@ -1181,6 +1355,9 @@ app.post("/api/admin/library-borrowings/:id", requireAuth, requireAdmin, asyncHa
 app.post("/api/admin/facility-bookings/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
   const { status, admin_note } = req.body;
   const booking = await FacilityBooking.findById(req.params.id);
+  if (booking) {
+    await ensureFacilityAccessById(req.user, booking.facilityId);
+  }
   if (!booking) {
     return res.status(404).json({ detail: "Booking not found." });
   }
@@ -1217,6 +1394,7 @@ app.post("/api/admin/facility-bookings/:id", requireAuth, requireAdmin, asyncHan
 }));
 
 app.post("/api/admin/equipment-bookings/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  ensureSectionAccess(req.user, "equipment", "Equipment");
   const { status, admin_note } = req.body;
   const booking = await EquipmentBooking.findById(req.params.id);
   if (!booking) {
@@ -1250,6 +1428,7 @@ app.post("/api/admin/equipment-bookings/:id", requireAuth, requireAdmin, asyncHa
 }));
 
 app.post("/api/admin/service-bookings/:id", requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  ensureSectionAccess(req.user, "studentServices", "Student services");
   const { status } = req.body;
   const booking = await StudentServiceBooking.findById(req.params.id);
   if (!booking) {
@@ -1277,6 +1456,75 @@ app.post("/api/admin/service-bookings/:id", requireAuth, requireAdmin, asyncHand
     "approval"
   );
   res.json({ message: `Student service booking ${status}.` });
+}));
+
+app.get("/api/super-admin/admins", requireAuth, requireAdmin, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const admins = await User.find({ role: "admin" }).sort({ createdAt: -1 });
+  res.json({
+    items: admins.map((user) => ({
+      ...serializeUser(user),
+      created_at: user.createdAt
+    }))
+  });
+}));
+
+app.post("/api/super-admin/admins", requireAuth, requireAdmin, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const { full_name, email, password, department, permissions } = req.body;
+  if (!full_name || !email || !password || String(password).length < 6) {
+    return res.status(400).json({ detail: "Full name, valid email, and a 6+ character password are required." });
+  }
+
+  const normalizedEmail = String(email).trim().toLowerCase();
+  const existing = await User.findOne({ email: normalizedEmail });
+  if (existing) {
+    return res.status(400).json({ detail: "An account already exists for this email." });
+  }
+
+  const admin = await User.create({
+    fullName: full_name,
+    email: normalizedEmail,
+    passwordHash: await bcrypt.hash(password, 10),
+    role: "admin",
+    department: department || "General",
+    permissions: normalizePermissions(permissions, DEFAULT_ADMIN_PERMISSIONS)
+  });
+
+  res.json({
+    message: "Admin account created successfully.",
+    admin: serializeUser(admin)
+  });
+}));
+
+app.put("/api/super-admin/admins/:id", requireAuth, requireAdmin, requireSuperAdmin, asyncHandler(async (req, res) => {
+  const admin = await User.findById(req.params.id);
+  if (!admin || admin.role !== "admin") {
+    return res.status(404).json({ detail: "Admin account not found." });
+  }
+
+  const { full_name, email, department, permissions, password } = req.body;
+  const normalizedEmail = String(email || admin.email).trim().toLowerCase();
+  const emailOwner = await User.findOne({ email: normalizedEmail, _id: { $ne: admin._id } });
+  if (emailOwner) {
+    return res.status(400).json({ detail: "Another account already uses this email." });
+  }
+
+  admin.fullName = full_name || admin.fullName;
+  admin.email = normalizedEmail;
+  admin.department = department || admin.department;
+  admin.permissions = normalizePermissions(permissions, DEFAULT_ADMIN_PERMISSIONS);
+
+  if (password && String(password).trim()) {
+    if (String(password).trim().length < 6) {
+      return res.status(400).json({ detail: "Password must contain at least 6 characters." });
+    }
+    admin.passwordHash = await bcrypt.hash(String(password).trim(), 10);
+  }
+
+  await admin.save();
+  res.json({
+    message: "Admin access updated successfully.",
+    admin: serializeUser(admin)
+  });
 }));
 
 app.use((err, req, res, next) => {
