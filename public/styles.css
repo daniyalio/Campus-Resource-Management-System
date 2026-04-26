@@ -1819,3 +1819,36 @@ a {
         grid-template-columns: 1fr;
     }
 }
+
+.bulk-import-bar {
+    margin: -4px 0 20px;
+    padding: 14px 16px;
+    border: 1px dashed rgba(116, 120, 255, 0.28);
+    border-radius: 18px;
+    background: rgba(22, 21, 55, 0.5);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
+.bulk-import-bar span {
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.bulk-file-input.hidden {
+    display: none;
+}
+
+.import-summary {
+    display: grid;
+    gap: 14px;
+}
+
+.import-summary-list {
+    display: grid;
+    gap: 10px;
+    max-height: 260px;
+    overflow-y: auto;
+}

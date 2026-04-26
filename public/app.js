@@ -152,6 +152,18 @@ if (adminCreateForm) {
   adminCreateForm.addEventListener("submit", handleAdminCreate);
 }
 
+document.querySelectorAll("[data-bulk-trigger]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const kind = button.dataset.bulkTrigger;
+    const input = document.querySelector(`[data-bulk-kind="${kind}"]`);
+    input?.click();
+  });
+});
+
+document.querySelectorAll(".bulk-file-input").forEach((input) => {
+  input.addEventListener("change", handleBulkImport);
+});
+
 async function api(path, options = {}) {
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
   if (state.token) {
@@ -162,6 +174,28 @@ async function api(path, options = {}) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(data.detail || "Request failed.");
+  }
+  return data;
+}
+
+async function uploadFile(path, file) {
+  const headers = {};
+  if (state.token) {
+    headers.Authorization = `Bearer ${state.token}`;
+  }
+
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const response = await fetch(path, {
+    method: "POST",
+    headers,
+    body: formData
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.detail || "File upload failed.");
   }
   return data;
 }
@@ -772,6 +806,85 @@ async function submitAdminForm(event, path, onSuccess) {
   }
 }
 
+async function handleBulkImport(event) {
+  const input = event.currentTarget;
+  const file = input.files?.[0];
+  if (!file) return;
+
+  const config = {
+    facilities: {
+      path: "/api/admin/facilities/import",
+      reload: async () => {
+        await loadFacilities();
+        showModule("facilities");
+      }
+    },
+    equipment: {
+      path: "/api/admin/equipment/import",
+      reload: async () => {
+        await loadEquipment();
+        showModule("equipment");
+      }
+    },
+    people: {
+      path: "/api/admin/people/import",
+      reload: async () => {
+        await loadPeople();
+        showModule("people");
+      }
+    },
+    books: {
+      path: "/api/admin/books/import",
+      reload: async () => {
+        await loadLibrary();
+        showModule("library");
+      }
+    },
+    "student-services": {
+      path: "/api/admin/student-services/import",
+      reload: async () => {
+        await loadStudentServices();
+        showModule("students");
+      }
+    }
+  }[input.dataset.bulkKind];
+
+  if (!config) return;
+
+  try {
+    const data = await uploadFile(config.path, file);
+    showToast(data.message);
+    await config.reload();
+    await loadDashboard();
+
+    if (Array.isArray(data.skipped) && data.skipped.length) {
+      openModal({
+        title: "Import Summary",
+        submitLabel: "Close",
+        fields: [],
+        onSubmit: async () => closeModal()
+      });
+      modalForm.innerHTML = `
+        <div class="import-summary">
+          <p><strong>${data.message}</strong></p>
+          <div class="import-summary-list">
+            ${data.skipped.map((item) => `<div class="history-item"><strong>Row ${item.row}</strong><span class="history-meta">${item.reason}</span></div>`).join("")}
+          </div>
+          <div class="modal-actions">
+            <button class="btn-outline" type="button" id="cancelModalBtn">Close</button>
+          </div>
+        </div>
+      `;
+      modalForm.onsubmit = (submitEvent) => submitEvent.preventDefault();
+      modalForm.querySelector("#cancelModalBtn").addEventListener("click", closeModal);
+    }
+  } catch (error) {
+    showToast(error.message, true);
+  } finally {
+    input.value = "";
+  }
+}
+
 function openModal({ title, fields, submitLabel, onSubmit }) {
   modalTitle.textContent = title;
   modalForm.innerHTML = `
@@ -1211,3 +1324,5 @@ window.deleteResource = deleteResource;
 if (state.token) {
   bootApp();
 }
+
+

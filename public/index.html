@@ -274,6 +274,11 @@
                         <input name="description" type="text" placeholder="Description">
                         <button class="btn-primary" type="submit">Save Facility</button>
                     </form>
+                    <div class="bulk-import-bar admin-only hidden">
+                        <button class="btn-outline" type="button" data-bulk-trigger="facilities">Import Facilities Excel</button>
+                        <input class="bulk-file-input hidden" id="facilitiesBulkInput" type="file" accept=".xlsx,.xls" data-bulk-kind="facilities">
+                        <span>Excel columns: name, category, capacity, location, description</span>
+                    </div>
                     <div class="card-grid facilities-grid" id="facilityGrid"></div>
                 </section>
 
@@ -307,6 +312,11 @@
                         <input name="description" type="text" placeholder="Description">
                         <button class="btn-primary" type="submit">Add Equipment</button>
                     </form>
+                    <div class="bulk-import-bar admin-only hidden">
+                        <button class="btn-outline" type="button" data-bulk-trigger="equipment">Import Equipment Excel</button>
+                        <input class="bulk-file-input hidden" id="equipmentBulkInput" type="file" accept=".xlsx,.xls" data-bulk-kind="equipment">
+                        <span>Excel columns: name, category, total_quantity or quantity, description</span>
+                    </div>
                     <div class="card-grid equipment-grid" id="equipmentGrid"></div>
                 </section>
 
@@ -334,6 +344,11 @@
                         <input name="office" type="text" placeholder="Office" required>
                         <button class="btn-primary" type="submit">Add Contact</button>
                     </form>
+                    <div class="bulk-import-bar admin-only hidden">
+                        <button class="btn-outline" type="button" data-bulk-trigger="people">Import People Excel</button>
+                        <input class="bulk-file-input hidden" id="peopleBulkInput" type="file" accept=".xlsx,.xls" data-bulk-kind="people">
+                        <span>Excel columns: name, title, department, email, phone, office</span>
+                    </div>
                     <div class="card-grid people-grid" id="peopleList"></div>
                 </section>
 
@@ -362,6 +377,11 @@
                         <input name="description" type="text" placeholder="Description">
                         <button class="btn-primary" type="submit">Add Book</button>
                     </form>
+                    <div class="bulk-import-bar admin-only hidden">
+                        <button class="btn-outline" type="button" data-bulk-trigger="books">Import Books Excel</button>
+                        <input class="bulk-file-input hidden" id="booksBulkInput" type="file" accept=".xlsx,.xls" data-bulk-kind="books">
+                        <span>Excel columns: title, author, isbn, total_quantity or quantity, description</span>
+                    </div>
                     <div class="card-grid library-grid" id="libraryGrid"></div>
                 </section>
 
@@ -397,6 +417,11 @@
                         <input name="description" type="text" placeholder="Description">
                         <button class="btn-primary" type="submit">Add Service</button>
                     </form>
+                    <div class="bulk-import-bar admin-only hidden">
+                        <button class="btn-outline" type="button" data-bulk-trigger="student-services">Import Services Excel</button>
+                        <input class="bulk-file-input hidden" id="studentServicesBulkInput" type="file" accept=".xlsx,.xls" data-bulk-kind="student-services">
+                        <span>Excel columns: name, service_type or type, capacity, description</span>
+                    </div>
                     <div class="card-grid student-grid" id="studentServiceGrid"></div>
                 </section>
 
@@ -533,3 +558,4 @@
     <script src="/app.js"></script>
 </body>
 </html>
+
