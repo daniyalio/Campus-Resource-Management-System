@@ -1,0 +1,3 @@
+Demo accounts
+Admin: `admin@campus.edu` / `admin123`
+User: `student@campus.edu` / `user123`

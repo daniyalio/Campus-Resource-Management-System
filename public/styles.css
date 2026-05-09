@@ -100,20 +100,10 @@ a {
 }
 
 .auth-copy p,
-.demo-box span,
 .auth-message {
     color: var(--muted);
 }
 
-.demo-box {
-    margin-top: 24px;
-    display: grid;
-    gap: 6px;
-    padding: 18px;
-    border-radius: 18px;
-    background: var(--bg-soft);
-    border: 1px solid var(--border);
-}
 
 .auth-panel {
     padding: 24px;
