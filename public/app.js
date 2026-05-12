@@ -368,7 +368,6 @@ async function loadDashboard() {
   document.getElementById("statEquipment").textContent = data.stats.equipmentItems;
   document.getElementById("pendingApprovals").textContent = `${data.stats.pendingRequests} pending`;
 
-  renderUtilizationChart(data.stats);
   renderRecentBookings();
   renderAnnouncements();
   renderInsights(data.insights || {});
@@ -455,26 +454,6 @@ async function loadMyActivity() {
   if (state.currentModule === "myRequests") {
     renderMyRequests();
   }
-}
-
-function renderUtilizationChart(stats) {
-  const chart = document.getElementById("utilizationChart");
-  const data = [
-    { label: "Facilities", primary: Math.min(100, stats.totalFacilities * 6), secondary: Math.min(100, Math.max(stats.activeBookings * 10, 18)) },
-    { label: "Equipment", primary: Math.min(100, stats.equipmentItems * 10), secondary: Math.min(100, stats.activeBookings * 8 + 20) },
-    { label: "Users", primary: Math.min(100, stats.totalUsers * 35), secondary: Math.min(100, stats.totalFacilities * 8 + 15) },
-    { label: "Approvals", primary: Math.min(100, stats.pendingRequests * 24 + 10), secondary: Math.min(100, stats.activeBookings * 9 + 10) }
-  ];
-
-  chart.innerHTML = data.map((item) => `
-    <div class="chart-group">
-      <div class="chart-bars">
-        <div class="chart-bar" style="height:${Math.max(item.primary, 18)}%"></div>
-        <div class="chart-bar secondary" style="height:${Math.max(item.secondary, 14)}%"></div>
-      </div>
-      <span class="chart-label">${item.label}</span>
-    </div>
-  `).join("");
 }
 
 function renderRecentBookings() {
