@@ -13,6 +13,7 @@ const MONGODB_URI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/crms7"
 const TOKEN_TTL_DAYS = 7;
 
 app.use(express.json());
+app.use(express.static(path.join(__dirname, "dist")));
 app.use(express.static(path.join(__dirname, "public")));
 
 const upload = multer({
@@ -744,7 +745,7 @@ async function seedDatabase() {
 }
 
 app.get("/", (req, res) => {
-  res.sendFile(path.join(__dirname, "public", "index.html"));
+  res.sendFile(path.join(__dirname, "dist", "index.html"));
 });
 
 app.post("/api/auth/register", asyncHandler(async (req, res) => {

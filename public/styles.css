@@ -1322,6 +1322,30 @@ a {
     grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.admin-management-grid {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: start;
+}
+
+.admin-management-grid .panel {
+    min-width: 0;
+}
+
+.admin-management-grid #adminCreateForm {
+    grid-template-columns: 1fr;
+    gap: 16px;
+    margin: 0;
+}
+
+.admin-management-grid #adminCreateForm input:not([type="checkbox"]),
+.admin-management-grid #adminCreateForm button {
+    min-height: 48px;
+}
+
+.admin-management-grid #adminCreateForm input:not([type="checkbox"]) {
+    min-width: 0;
+}
+
 .history-layout {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1670,6 +1694,12 @@ a {
     .section-heading {
         flex-direction: column;
         align-items: flex-start;
+    }
+}
+
+@media (max-width: 980px) {
+    .admin-management-grid {
+        grid-template-columns: 1fr;
     }
 }
 
