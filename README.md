@@ -1,173 +1,190 @@
 # Campus Resource Management System
 
-A Node.js, Express.js, and MongoDB based campus resource management and booking system.
+Campus Resource Management System is a full-stack campus booking application. Users can browse facilities, equipment, staff contacts, library books, and student services. Administrators can manage resources, approve bookings, publish announcements, import Excel data, and review profile-change requests.
 
-## Features
+## Technology
 
-- Separate admin and user login
-- User registration stored in MongoDB
-- Facility booking with admin approval
-- Equipment booking with quantity tracking
-- People directory for staff and professors
-- Library book borrowing
-- Student services booking
-- Dashboard with totals and recent bookings
-
-## Tech Stack
-
-- Node.js
-- Express.js
-- MongoDB
-- Mongoose
-- Vanilla HTML, CSS, and JavaScript
-
-## Project Structure
-
-- [server.js](c:/Users/daniy/OneDrive/Desktop/CRMS7/server.js): Express server, MongoDB models, API routes, seed data
-- [public/index.html](c:/Users/daniy/OneDrive/Desktop/CRMS7/public/index.html): Main frontend
-- [public/styles.css](c:/Users/daniy/OneDrive/Desktop/CRMS7/public/styles.css): Styling
-- [public/app.js](c:/Users/daniy/OneDrive/Desktop/CRMS7/public/app.js): Frontend logic
-- [package.json](c:/Users/daniy/OneDrive/Desktop/CRMS7/package.json): Node dependencies and scripts
+- React and Vite for the frontend
+- Node.js and Express for the backend
+- MongoDB and Mongoose for data storage
+- Multer and XLSX for Excel imports
+- CSS and Font Awesome for the interface
 
 ## Requirements
 
-- Node.js 18 or newer
+- Node.js 20 or newer
 - npm
-- MongoDB installed and running locally
+- MongoDB running locally, or a MongoDB Atlas connection string
+- Git
 
-## MongoDB Setup
+## Clone the project
 
-By default, the app connects to:
-
-```text
-mongodb://127.0.0.1:27017/crms7
+```powershell
+git clone <repository-url>
+cd "Campus Resource Management System"
 ```
 
-If you want to use a different MongoDB connection string, create a `.env` file in the project root and add:
+Replace `<repository-url>` with the URL of this repository.
+
+## Configure MongoDB
+
+Create a `.env` file beside `package.json` in the project root:
 
 ```env
 MONGODB_URI=mongodb://127.0.0.1:27017/crms7
 PORT=8000
 ```
 
-## How To Run
+For MongoDB Atlas, replace `MONGODB_URI` with your Atlas connection string. Do not commit `.env` to Git.
 
-1. Open a terminal in the project folder:
+## Install dependencies
 
-```powershell
-cd c:\Users\daniy\OneDrive\Desktop\CRMS7
-```
-
-2. Install dependencies:
+Run this from the project root:
 
 ```powershell
 npm install
 ```
 
-3. Make sure MongoDB is running.
+## Build and run
 
-4. Start the development server:
-
-```powershell
-npm run dev
-```
-
-Or start normally:
+Express serves the compiled React application from `dist/`. Build the frontend before starting the server:
 
 ```powershell
+npm run client:build
 npm start
 ```
 
-5. Open:
+Open `http://127.0.0.1:8000` in your browser. On the first run, the backend creates the database seed data and demo accounts.
 
-```text
-http://127.0.0.1:8000
+## Demo accounts
+
+| Account | Email | Password | Access |
+| --- | --- | --- | --- |
+| Super Admin | `admin@campus.edu` | `admin123` | All resource management, approvals, announcements, admin management, and profile approvals |
+| User | `student@campus.edu` | `user123` | Browse resources, submit bookings, view requests, and manage personal settings |
+
+Use the **Admin Login** tab for the super admin and the **User Login** tab for the user account. These credentials are also shown on the sign-in screen.
+
+## Development commands
+
+```powershell
+npm run client:build
+npm start
 ```
 
-## Demo Accounts
+`npm run dev` currently starts the same Express server. After frontend changes, run `npm run client:build` before refreshing the application.
 
-- Admin
-  - Email: `admin@campus.edu`
-  - Password: `admin123`
-- User
-  - Email: `student@campus.edu`
-  - Password: `user123`
+## Project structure
 
-You can also create a new user account from the registration tab.
+```text
+.
+├── backend/
+│   ├── core.js                 Shared Express setup, models, permissions, utilities, and seed data
+│   └── routes/
+│       ├── auth.js             Authentication, profile, password, and notifications
+│       ├── resources.js        Dashboard, resources, bookings, and announcements
+│       ├── imports.js          Excel imports and resource deletion
+│       └── admin.js            Approval queues and super-admin workflows
+├── frontend/
+│   ├── index.html              Vite HTML entry point
+│   └── src/
+│       ├── api/client.js        API and upload helpers
+│       ├── components/          Authentication and shared layout components
+│       ├── config/resources.js  Resource and admin-form configuration
+│       ├── App.jsx              React application shell and feature views
+│       └── main.jsx             React entry point
+├── public/styles.css            Shared application styling
+├── dist/                        Generated production frontend
+├── server.js                    Backend entry point
+├── .env                         Local configuration; create this file yourself
+├── package.json                 Dependencies and scripts
+└── dummy data.xlsx              Example Excel data
+```
 
-## Admin Capabilities
+## Main features
 
-- Approve or reject facility bookings
-- Approve or reject equipment requests
-- Approve or reject student service requests
-- Add facilities
-- Add equipment
-- Add staff and professor contacts
-- Add books
-- Add student service items
-
-## User Capabilities
+### Users
 
 - Register and log in
-- Request facility bookings
-- Request equipment bookings
-- Borrow books
-- Book student services
-- View people directory
-- View dashboard and recent bookings
+- Browse facilities, equipment, people, library books, and student services
+- Submit booking and borrowing requests
+- Track request status
+- Receive notifications
+- Request profile changes for super-admin approval
+- Change password from Settings
 
-## Booking Rules
+### Admins
 
-### Facilities
+- Approve or reject bookings
+- Add resources through forms
+- Import multiple resources from Excel files
+- Delete resources
+- Publish announcements
+- View the approval queue
 
-- Users submit a request for a date range
-- Admin approves or rejects the request
-- Approved date ranges block overlapping bookings for the same facility
+### Super admins
 
-### Equipment
+- Everything available to admins
+- Create additional sub-admins
+- Assign section permissions when creating each sub-admin
+- Assign facility subsection permissions for Classroom, Labs, Hall, Sports, and Meeting
+- Review and change which sections each sub-admin can manage
+- Approve or reject user profile changes
 
-- Admin defines available quantity
-- Users request quantity for a date range
-- If approved bookings consume the stock, later requests are blocked
+## Admin permissions
 
-### Library
+Super admins create sub-admin accounts from **Admin Management**. Each new sub-admin can be assigned access to one or more sections:
 
-- Book quantities are tracked
-- Users can borrow available copies
+- Facilities
+- Equipment
+- People
+- Library
+- Student Services
 
-### Student Services
+Facilities also has subsection permissions for Classroom, Labs, Hall, Sports, and Meeting. Section permissions control the management actions available to an admin, including adding resources, deleting resources, and importing Excel files. The backend checks these permissions on every protected request.
 
-- Capacity is tracked per service item
-- Requests go to admin approval
+An admin with Equipment access, for example, can add equipment and import an equipment spreadsheet. The same admin cannot manage Facilities unless Facilities access was assigned.
 
-## Seed Data
+## Excel imports
 
-On first run, the app seeds:
+Use `.xlsx` or `.xls` files from the relevant resource section. Expected columns:
 
-- Default admin and user accounts
-- Facility categories and sample campus spaces
-- Equipment such as projectors and microphones
-- Sample staff contacts
-- Library books
-- Student service items like hotel and hostel support
+- Facilities: `name`, `category`, `capacity`, `location`, `description`
+- Equipment: `name`, `category`, `total_quantity` or `quantity`, `description`
+- People: `name`, `title`, `department`, `email`, `phone`, `office`
+- Library: `title`, `author`, `isbn`, `total_quantity` or `quantity`, `description`
+- Student services: `name`, `service_type` or `type`, `capacity`, `description`
 
 ## Troubleshooting
 
 ### MongoDB connection error
 
-Make sure MongoDB is installed and running, then try again.
+Start MongoDB, then run the server again. If you use Atlas, verify `MONGODB_URI` in `.env`.
 
-### Port already in use
+### Port 8000 is already in use
 
-Set another port in `.env`:
+```powershell
+netstat -ano | findstr :8000
+taskkill /PID <PID> /F
+```
+
+Or set another port in `.env`:
 
 ```env
 PORT=8001
 ```
 
-### Dependencies missing
+Then open `http://127.0.0.1:8001`.
 
-Run:
+### The browser shows an old frontend
+
+```powershell
+npm run client:build
+```
+
+Then press `Ctrl + F5` in the browser.
+
+### Dependencies are missing
 
 ```powershell
 npm install

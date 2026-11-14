@@ -3,7 +3,7 @@ export async function api(path, options = {}, token = "") {
   if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(path, { ...options, headers });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.detail || "Request failed.");
+  if (!response.ok) throw new Error(data.detail || `Request failed (${response.status}) at ${path}. Restart the server if this endpoint was recently added.`);
   return data;
 }
 

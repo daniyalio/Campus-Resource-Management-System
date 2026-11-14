@@ -224,6 +224,42 @@ a {
     color: #83f5c6;
 }
 
+.demo-accounts {
+    margin-top: 22px;
+    padding: 16px;
+    border-radius: 18px;
+    background: rgba(17, 18, 41, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    display: grid;
+    gap: 10px;
+}
+
+.demo-accounts-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text);
+}
+
+.demo-accounts-heading i {
+    color: var(--cyan);
+}
+
+.demo-account {
+    display: grid;
+    grid-template-columns: 0.8fr 1.5fr 0.7fr;
+    gap: 8px;
+    align-items: center;
+    color: var(--muted);
+    font-size: 0.82rem;
+}
+
+.demo-account code {
+    overflow-wrap: anywhere;
+    color: #f4f2ff;
+    font-family: "DM Sans", sans-serif;
+}
+
 .app-shell {
     display: flex;
     min-height: 100vh;
@@ -294,6 +330,12 @@ a {
     border-radius: 22px;
     color: #b9b4d6;
     transition: var(--transition);
+    width: 100%;
+    border: 1px solid transparent;
+    background: transparent;
+    cursor: pointer;
+    text-align: left;
+    font-size: 1rem;
 }
 
 .nav-item i {
@@ -492,10 +534,30 @@ a {
     align-items: center;
     gap: 16px;
     min-height: 102px;
-    padding: 20px 22px;
+    padding: 20px 22px 20px 98px;
     position: relative;
     overflow: hidden;
 }
+
+.metric-card::after {
+    position: absolute;
+    left: 26px;
+    top: 22px;
+    width: 58px;
+    height: 58px;
+    border-radius: 14px;
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-size: 1.45rem;
+    font-weight: 700;
+    font-family: "Font Awesome 6 Free";
+}
+
+.metric-card:nth-child(1)::after { content: "\f1ad"; background: linear-gradient(135deg, #ff5c7a, #ff6d62); }
+.metric-card:nth-child(2)::after { content: "\f274"; background: linear-gradient(135deg, #2cbdfd, #54c6ff); }
+.metric-card:nth-child(3)::after { content: "\f0c0"; background: linear-gradient(135deg, #14d4b2, #3fe9b7); }
+.metric-card:nth-child(4)::after { content: "\f108"; background: linear-gradient(135deg, #8f63ff, #aa7cff); }
 
 .metric-card::before {
     content: "";
@@ -903,6 +965,10 @@ a {
     background: rgba(255, 76, 114, 0.22);
 }
 
+.facility-card .delete-btn {
+    top: 64px;
+}
+
 .facility-head,
 .equipment-head,
 .student-head {
@@ -1234,7 +1300,8 @@ a {
     color: var(--muted);
 }
 
-.settings-grid input {
+.settings-grid input,
+.settings-grid select {
     border: 1px solid var(--border);
     background: #17163a;
     color: var(--text);
@@ -1806,6 +1873,28 @@ a {
     align-items: center;
     gap: 14px;
     flex-wrap: wrap;
+}
+
+.admin-resource-tools {
+    margin-bottom: 22px;
+}
+
+.resource-create-form {
+    margin-bottom: 12px;
+}
+
+.bulk-import-button {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    overflow: hidden;
+}
+
+.bulk-import-button .bulk-file-input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
 }
 
 .bulk-import-bar span {
