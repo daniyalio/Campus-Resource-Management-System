@@ -1,9 +1,16 @@
 const { app, PORT, MONGODB_URI, seedDatabase } = require("./backend/core");
+const path = require("path");
 
 require("./backend/routes/auth")();
 require("./backend/routes/resources")();
 require("./backend/routes/imports")();
 require("./backend/routes/admin")();
+
+app.get("/health", (req, res) => res.json({ status: "ok" }));
+app.get("*", (req, res, next) => {
+  if (req.path.startsWith("/api/")) return next();
+  res.sendFile(path.join(__dirname, "dist", "index.html"));
+});
 
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);

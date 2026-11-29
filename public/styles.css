@@ -1448,6 +1448,28 @@ a {
     gap: 16px;
 }
 
+.calendar-modal-card {
+    width: min(760px, 94vw);
+}
+
+.calendar-subtitle {
+    color: var(--muted);
+    margin: 4px 0 0;
+    font-size: 0.88rem;
+}
+
+.calendar-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 4px 0 2px;
+}
+
+.calendar-toolbar .mini-action {
+    min-width: 42px;
+    font-size: 1.35rem;
+}
+
 .calendar-grid {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -1484,6 +1506,14 @@ a {
 .calendar-cell.pending {
     border-color: rgba(255,195,29,0.3);
     background: rgba(255,195,29,0.09);
+}
+
+.calendar-cell.available {
+    border-color: rgba(255,255,255,0.06);
+}
+
+.available-note {
+    color: #74e5c9;
 }
 
 .calendar-day {

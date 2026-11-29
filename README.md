@@ -56,6 +56,12 @@ npm start
 
 Open `http://127.0.0.1:8000` in your browser. On the first run, the backend creates the database seed data and demo accounts.
 
+## Deploy for a resume link
+
+The included `render.yaml` is ready for Render. Push this repository to GitHub, create a free MongoDB Atlas database, then create a new Render Blueprint from the repository. Set the `MONGODB_URI` environment variable to the Atlas connection string and deploy. Render will run the frontend build and Node server, and the generated `onrender.com` URL can be used on a resume.
+
+For MongoDB Atlas, add Render's outbound IP access as allowed in Atlas (or use `0.0.0.0/0` temporarily for a demo database), and use a strong database password. Do not commit `.env` or production secrets.
+
 ## Demo accounts
 
 | Account | Email | Password | Access |

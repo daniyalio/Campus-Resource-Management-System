@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: campus-resource-management-system
+    runtime: node
+    buildCommand: npm install && npm run client:build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: MONGODB_URI
+        sync: false
+      - key: NODE_VERSION
+        value: 20
